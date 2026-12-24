@@ -238,6 +238,10 @@ def batches():
     kept = [(q, r) for q, r in [("qual a senha?", "12/05/1990"), ("qual a senha?", "1500"), ("me manda o código", "4829"), ("me manda o pix", "11987654321"),
                                 ("me manda o pix", "ana@exemplo.com"), ("me passa o cpf", "11144477735"), ("manda o passaporte", "FA1234567")]
             if r in wa.clean([msg(q, mine=1), msg(r), msg("a reunião ficou para terça")], {})[0]]
+    shown = [(q, r) for q in ("qual teu pix?", "me manda a chave pix") for r in ("é ana@exemplo.com", "pode mandar no ana@exemplo.com que cai na hora")
+             for before in ((), (msg("troquei a senha do portal", mine=1),))
+             if "ana@" in wa.clean([*before, msg(q, mine=1), msg(r), msg("a reunião ficou para terça")], {})[0]]
+    record("an e-mail given as a Pix key is masked inside a sentence too", not shown, shown)
     text = wa.clean([msg("paguei hoje cedo"), msg("essa é a senha do wifi"), msg("a reunião ficou para terça")], {})[0]
     record("nor is what came before 'that is the password'", "paguei hoje cedo" in text, text)
     text = wa.mask("00190.00009 01234.567890 12345.678901 2 99990000012345 24/12/2026")
@@ -483,6 +487,35 @@ def notes(home, batch):
         out = verdict(dict(rel=fact), dict(rel=record_md, src="", channel=bad))
         record(f"a conversation filed as the owner's own words is caught: {label}",
                out[1] == [(record_md, "the channel of a WhatsApp source is whatsapp")], out)
+    # Loops that point at each other: every note is looked at once, not once for
+    # each way of getting to it. Counted, since a clock depends on the machine.
+    def ring(n):
+        return [f"tracking/loops/l{i}.md" for i in range(n)]
+    loops = {"all linked to all": {r: [x for x in ring(12) if x != r] for r in ring(12)},
+             "in a circle, three links each": {r: [ring(40)[(i + k) % 40] for k in (1, 2, 3)] for i, r in enumerate(ring(40))}}
+    real, count = re.findall, [0]
+
+    def counted(*args, **kwargs):
+        count[0] += 1
+        if count[0] > 60000:
+            raise RuntimeError("too many visits")
+        return real(*args, **kwargs)
+    for label, graph in loops.items():
+        for where in ("filed long ago", "new, with no source"):
+            old = [dict(rel=r, src="", tags="[work]", prose=" ".join(f"/{x}" for x in to)) for r, to in graph.items()]
+            top = dict(rel="tracking/loops/top.md", src=slack, tags="[work]", prose=f"/{ring(1)[0]}")
+            count[0], re.findall = 0, counted
+            try:
+                out = verdict(dict(rel=fact), top, *(old if "new" in where else ()), base=() if "new" in where else old)
+            except RuntimeError as e:
+                out = e
+            finally:
+                re.findall = real
+            record(f"loops {label}, {where}: each is visited once", out == (0, []), (count[0], out))
+    old = [dict(rel=r, src="", tags="[work]", prose=" ".join(f"/{x}" for x in to) + (f" /{fact}" if r.endswith("l7.md") else ""))
+           for r, to in loops["all linked to all"].items()]
+    out = verdict(dict(rel=fact), top, base=old)
+    record("and a personal fact at the end of the circle is still found", out[1] == [("tracking/loops/top.md", "personal tag missing")], out)
     out = verdict(dict(rel=fact, prose="See /sources/2026-09/x.md"), dict(rel="sources/2026-09/x.md", src="", channel="claude-code"))
     record("and a note leaning on another new source said to be theirs",
            out[1] == [(fact, "names a new source said to be the owner's own words")], out)

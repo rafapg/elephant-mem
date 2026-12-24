@@ -234,6 +234,15 @@ marked personal; in the others it is a count.
   and two plain words sent after a request for a Pix key do too: the cleaner.
 - A first reply that waited brings up to 100 messages of the day before it: the reader.
 - Up to four empty messages alone hold the cursor for two days, then go: the cleaner.
+- Left for later by the third review, in the cleaner: some common answers are still hidden
+  after a request for a password; a password that is one word and looks like a verb or a
+  day passes; so do a code written as 12-05-2024, an account number split in two parts and
+  a phone number glued to "tel".
+- Left for later by the same review, in `check` and the list: a fact that cites only an old
+  `claude-code` source is not caught; `--nothing-filed` does not notice a note of the batch
+  that names no source; `mark` does not repair an entry with an unknown field, though the
+  skill says it does; the stop over two conversations of the same name does not give their
+  short ids.
 - Old history downloaded later enters as news with its old dates, and a message that
   arrives empty beside others and is filled afterwards is never read again: the cursor.
 - A direct conversation with disappearing messages leaves the list when the owner's last

@@ -525,6 +525,8 @@ def _masked(items):
         hidden = mask(text, heard)
         if heard == "answer" and hidden == "[secret]" and re.search(r"\d", text):
             asker = None   # it was given: the next short message is talk again
+        if key > 0:   # a Pix key was asked for or named, and an e-mail can be one
+            hidden = _EMAIL.sub("[Pix key]", hidden)
         secret, key, card = secret - 1, key - 1, card - 1
         if _KEY_NAME.search(text):
             key = 5
@@ -1070,6 +1072,18 @@ def new_text(bundle):
     return changed
 
 
+def reach(start, step):
+    """`start` and every note `step` leads to from it, each one once: notes point
+    at each other in circles, and the ways between them grow without measure."""
+    seen, left = {start}, [start]
+    while left:
+        rel = left.pop()
+        yield rel
+        new = set(step(rel)) - seen
+        seen |= new
+        left += new
+
+
 def cmd_check(a):
     """What the notes of a batch must hold, read off the files not committed yet:
     a note that comes from a conversation marked personal has the tag, by whatever
@@ -1120,30 +1134,36 @@ def cmd_check(a):
             text = " ".join(re.findall(r"(?m)^[ \t]+derived-from:(.*(?:\n[ \t]+-.*)*)", text))
         return {x + ".md" for x in re.findall(r"(?<![\w-])((?:facts|tracking)/[\w./-]+?)\.md", text)}
 
-    def origin(rel, walked=()):
+    def named(rel):
+        return {s for s in side["sources"] if re.search(re.escape(s) + r"(?!\d)", files[rel][0] + "\n" + Path(rel).stem)}
+
+    def made_from(rel):
+        """Of a note that names no source, the uncommitted notes it links."""
+        if named(rel) or links(rel, "sources"):
+            return set()
+        return (links(rel, "facts") | links(rel, "tracking")) & set(files)
+
+    def origin(rel):
         """The batch's slugs a note comes from: those it names, or when it names
         no source at all, those of the notes it links."""
-        if rel not in files or rel in walked:
-            return set()
-        named = {s for s in side["sources"] if re.search(re.escape(s) + r"(?!\d)", files[rel][0] + "\n" + Path(rel).stem)}
-        if named or links(rel, "sources"):
-            return named
-        return set().union(*(origin(x, (*walked, rel)) for x in links(rel, "facts") | links(rel, "tracking")))
+        return set().union(*(named(x) for x in reach(rel, made_from)))
 
-    def private(rel, walked=()):
+    def private(rel):
         """Whether it comes from a personal conversation, of this batch or of one
         filed long ago."""
-        if rel in walked:
-            return False
-        if rel in files and origin(rel) & personal:
-            return True
-        records = re.findall(r"(?<![\w-])(sources/[\w./-]*whatsapp-[0-9a-f]{6}-c\d+)\.md", text_of(rel))
-        return any(tagged(text_of(x + ".md")) for x in records) or any(
-            private(x, (*walked, rel)) for x in derived(rel))
+        for x in reach(rel, derived):
+            if notes.get(x, set()) & personal:
+                return True
+            records = re.findall(r"(?<![\w-])(sources/[\w./-]*whatsapp-[0-9a-f]{6}-c\d+)\.md", text_of(x))
+            if any(tagged(text_of(r + ".md")) for r in records):
+                return True
+        return False
 
-    def sourced(rel, walked=()):
-        return rel not in files or bool(links(rel, "sources")) or rel.startswith("sources/") or any(
-            sourced(x, (*walked, rel)) for x in (links(rel, "facts") | links(rel, "tracking")) - {*walked, rel})
+    def sourced(rel):
+        """Whether it names a source, itself or by a note it links. One already
+        committed was checked in its day."""
+        return any(x not in files or x.startswith("sources/") or links(x, "sources")
+                   for x in reach(rel, lambda x: links(x, "facts") | links(x, "tracking") if x in files else ()))
 
     notes = {rel: origin(rel) for rel in files if rel.split("/")[0] in _NOTES}
     # The record of a conversation can be tagged by what the model read in it.
