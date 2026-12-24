@@ -56,8 +56,8 @@ same program started from Claude Code made macOS ask, on behalf of Claude Code a
 whole, for the narrower permission over other apps' data. In both cases the program
 was left waiting instead of getting an error. The
 installed reader, started by launchd, could read with the narrower permission, but macOS
-asked again on the next run, so the routine needs Full Disk Access. Whether that is
-enough is still to be checked, by a run in which macOS asks nothing.
+asked again on the next run, so the routine needs Full Disk Access. With it on, two
+runs read the database and macOS asked nothing.
 
 ## The proof
 

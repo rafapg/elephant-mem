@@ -35,9 +35,13 @@ each run, and each was allowed by hand in about 2.5 seconds (`authValue=2`,
 - The real schema matched the one the reader expects for listing conversations.
   Reading messages has not been tried.
 
+**With Full Disk Access on, it is enough.** The owner turned it on for the reader at
+16:03, and macOS stored it against the program's `cdhash`. Two more runs under launchd
+read the database, and the `tccd` log has no prompt for the reader in either. The hash is
+that of this one build, so a rebuilt reader is expected to need the grant again.
+
 ## Not established
 
-- That Full Disk Access is enough: it was not in force in any run so far.
 - Why the launchd `open()` stayed blocked after the denial. A second request may
   have been waiting behind the prompt the first run had left open.
 - Whether a rebuilt program needs the grant again. Expected, since an ad
