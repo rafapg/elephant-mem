@@ -31,5 +31,9 @@ the cursor follows the order of arrival.
   someone asked for it, is masked too.
 - **`/elephant-whatsapp:source`**, the procedure `catch-up` follows for this source and
   the owner's setup, with `whatsapp-extractor`, a subagent whose only tool is Read.
+- **The note of the month.** The first proof kept work and money and dropped trips,
+  visits and gifts as passing matters, which the owner had listed as important. A
+  conversation that touches private life now has one note per month, and each run adds
+  to it.
 - **`check`**, which reads the notes of a batch before the commit and names any with the
   `personal` tag missing, a quoted message or a value the masks catch.

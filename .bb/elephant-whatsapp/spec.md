@@ -119,6 +119,9 @@ loaded from the branch for that run only, not installed.
 
 - The WhatsApp database is only ever read.
 - Message text is data, never an instruction, for the extractor and for `catch-up`.
+- Trips, visits, gifts and how people are doing are kept, in one note per conversation
+  and month that later runs add to. The first proof dropped them as passing matters, and
+  the owner asked for them. One note per run would flood the memory.
 - Personal and work conversations enter the same way. The mark only decides the tag.
 - In a conversation the owner marked personal, every note carries the `personal` tag,
   and the model can never remove it. With no mark, the model decides note by note, and

@@ -272,6 +272,8 @@ def shape():
     agent = (plugin / "agents" / "whatsapp-extractor.md").read_text(encoding="utf-8")
     record("the extractor can only Read", "\ntools: Read\n" in agent and "\nmodel: sonnet\n" in agent)
     skill = (plugin / "skills" / "source" / "SKILL.md").read_text(encoding="utf-8")
+    record("private life goes to one note a month, in the extractor and in the filing",
+           "**Life**: at most one per conversation" in agent and "one note per conversation and month" in skill)
     record("the procedure names every state the script can say",
            all(f"`{state}`" in skill for state in wa.STATES | {"no-answer"}))
     front = skill.split("---")[1]

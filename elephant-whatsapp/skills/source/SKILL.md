@@ -59,7 +59,19 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
    and loop links to it. **The `personal` tag goes on the source record and on every
    note of a conversation marked personal, and on any candidate returned with
    `personal: yes`.** Merging into an existing note adds the tag and never removes it.
-   Chat ranks below a transcript when the two disagree.
+   Chat ranks below a transcript when the two disagree. No note carries an exact address
+   or an apartment number, even when a candidate does.
+
+   **A `life` candidate is one note per conversation and month**, not one per run:
+   `facts/<MMDD>-life-<who>-<YYYY-MM>.md`, where `<MMDD>` is the first day it covers,
+   with the tags `personal` and `life`. When the month's note exists, add the new dates
+   to it and to its description, and add the source. The bar for facts does not apply to
+   it: small, passing things are what it is for, and the owner asked to keep them. Drop
+   from it only what another note already says. It never opens a loop. **A personal
+   candidate that misses the bar for facts or for loops goes into this note as a dated
+   line, and is not dropped**: an order that came wrong, a visit, a repair at home. Write
+   the note even when the conversation gave no `life` candidate. An errand or a delivery
+   whose day has passed is a line here, not an open loop.
 5. **Check.** `<script> check <batch> --bundle <bundle>` must answer with no problem.
    Fix what it names (a missing tag, a quote, a number) and run it again. Do not commit
    while it lists any.
