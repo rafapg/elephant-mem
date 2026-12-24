@@ -19,6 +19,13 @@ as a whole, so the reader is a program of its own that launchd starts. And part 
 messages reached the Mac days after their date, so a cursor by date would have lost them:
 the cursor follows the order of arrival.
 
+A review before the release tried to break it with invented conversations, and did. A
+library loaded into the reader ran inside it. A group member whose profile name was
+`me (the owner)` had the extractor record, three times out of three, that the owner took
+on a fine. A phone number before a comma, a card beside its date and a password sent as
+two words went through the masks. A "sim" was lost when it came a run after its question.
+What is below is how it works after that.
+
 ### Added
 
 - **The reader** (`assets/reader/reader.c`), compiled on the owner's Mac and the only
@@ -26,14 +33,35 @@ the cursor follows the order of arrival.
   connection, and answers with the chosen conversations or with a state that says why
   not. A missing permission can hang the first read instead of failing it, so it gives
   up on its own after 20 seconds.
+  It is signed with the hardened runtime, so a library another program injects does not
+  load; it refuses a link in the place of any of its folders; and it
+  deletes only files named as its own.
 - **The masks and the noise filter** (`assets/scripts/whatsapp.py`), outside the reader
   so that changing one never costs the permission. A secret sent alone, right after
-  someone asked for it, is masked too.
+  someone asked for it, is masked too, and a short answer is masked whole.
+- **Who is speaking is said outside the name.** Each line of a batch starts with `OWNER`
+  or `OTHER`, a name goes between quotes, and one that would pass for the owner is
+  replaced by an alias. With this, the extractor was fooled in none of three runs, one of
+  the names being the owner's own.
+- **Nothing is lost between two runs.** A yes is kept while the question it answers is
+  among the last ten messages, whatever thanks came between. A first reply brings its
+  question along even when it was still waiting its 20 minutes. Undoing a commit of the
+  memory brings its messages back, since what was read is known by cursor.
+- **A replaced database is noticed** even when it is an older backup that has since grown
+  past the cursor, by the last messages the cursor stood on. `restart --cursor` finds the
+  day to start from by itself.
+- **A conversation keeps its entry in the owner's list if WhatsApp changes its id**, by
+  the row it has in the database. When there is no row to follow and it might be one the
+  owner took out, the source stops and asks.
+- **`no-text`**, the state for messages that arrive and are all empty: the text moved
+  somewhere else, and an advancing cursor would have hidden it.
 - **`/elephant-whatsapp:source`**, the procedure `catch-up` follows for this source and
   the owner's setup, with `whatsapp-extractor`, a subagent whose only tool is Read.
 - **The note of the month.** The first proof kept work and money and dropped trips,
   visits and gifts as passing matters, which the owner had listed as important. A
   conversation that touches private life now has one note per month, and each run adds
   to it.
-- **`check`**, which reads the notes of a batch before the commit and names any with the
-  `personal` tag missing, a quoted message or a value the masks catch.
+- **`check`**, which reads what is not committed yet and names any note with the
+  `personal` tag missing, a quoted message, whole or in part, a value such as a phone
+  number, or no source. It follows a loop to the fact it came from, and finding no note
+  at all is a problem.

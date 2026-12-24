@@ -46,13 +46,16 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
    | `ok` with a `file` | go on |
    | `ok` with no `file`, or `empty` | nothing to extract; advance the cursor, `done` the batch if there is one |
    | `no-answer` | the reader stopped: skip the source, one line in the log, hold the cursor |
-   | `no-permission`, `no-list`, `schema-changed`, `database-replaced` | the same, and file `whatsapp-<state>` in the backlog |
+   | `no-permission`, `no-list`, `schema-changed`, `no-text`, `database-replaced` | the same, and file `whatsapp-<state>` in the backlog, with its `detail` |
 
-   A long run of `empty` is a quiet phone, not a failure.
+   A long run of `empty` is a quiet phone, not a failure. `no-text` is one: messages
+   arrived and every one was empty, so WhatsApp probably keeps the text somewhere else
+   now. The owner's list has its own section below.
 3. **Extract.** Hand the batch's path and the owner's name to the agent
    `elephant-whatsapp:whatsapp-extractor`. Do not read the batch in this thread. If that
    agent is not available, stop here and hold the cursor: an agent with more tools is
-   not a substitute.
+   not a substitute. When it returns no candidate, there is nothing to file or check: go
+   to step 6.
 4. **File the notes.** One source record per conversation that yielded something, its
    file name ending in the slug the batch gave it (`<date>-whatsapp-<batch>-c<n>.md`),
    `channel: whatsapp`, with the conversation's name and dates and no quote. Every fact
@@ -72,13 +75,19 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
    line, and is not dropped**: an order that came wrong, a visit, a repair at home. Write
    the note even when the conversation gave no `life` candidate. An errand or a delivery
    whose day has passed is a line here, not an open loop.
-5. **Check.** `<script> check <batch> --bundle <bundle>` must answer with no problem.
-   Fix what it names (a missing tag, a quote, a number) and run it again. Do not commit
-   while it lists any.
+   What a personal conversation says of someone goes in the note, never in that
+   person's entity page, which has no tag to hold it.
+5. **Check, before the commit.** `<script> check <batch> --bundle <bundle>` reads what is
+   not committed yet and must answer with no problem. Fix what it names (a missing tag, a
+   quote, a number, a note with no source) and run it again. Do not commit while it lists
+   any. A value it names wrongly is said another way, not dropped with the fact.
 6. **Advance, commit, finish.** `state.py advance-live whatsapp "<cursor>" --type commit`
    with the cursor `next` printed, in the same commit as the notes. After the commit
-   lands, and only then, `<script> done <batch>`. If the commit fails, restore
-   `state/cursors.json` and leave the batch: the next run reads the same messages again.
+   lands, and only then, `<script> done <batch>`. If the commit fails, leave
+   the batch and put the cursor back with
+   `git -C <bundle> checkout HEAD -- state/cursors.json state/watermarks.md` (a plain
+   `checkout --` would bring back what `git add` staged): the next run reads the same
+   messages again. So does undoing the commit later.
 7. **More.** With `more: true`, repeat from 1, at most three times a run. The rest waits
    for the next one.
 
@@ -95,11 +104,12 @@ The log line carries counts and states, never a name or a text.
    can, and it is asked for that one path only.
 2. `<script> chats` lists conversations with names and counts. Show it to the owner in
    the conversation and never write it to a file of a repository. Groups enter only when
-   chosen (`<script> mark <id> --in --mark personal|work`); direct conversations the owner
+   chosen (`<script> mark <id> --in --mark personal|work`, with the short id `chats` shows); direct conversations the owner
    has answered enter on their own (`--out` takes one out). Marking is optional: in an
    unmarked conversation the extractor decides, note by note, what is personal.
-3. Register the cursor: run `next` with none, then `advance-live` with what it printed,
-   and `state.py advance-backfill whatsapp <the bundle's backfill_window_start>`, so the
+3. Register the cursor: run `next` with none, then
+   `state.py advance-live whatsapp "<cursor>" --type commit` with what it printed, and
+   `state.py advance-backfill whatsapp <the bundle's backfill_window_start>`, so the
    day by day walk finds nothing to do here.
 
 `install` again after an update rebuilds the reader only when its source changed, and
@@ -108,7 +118,19 @@ says so: a rebuilt reader may need the permission turned off and on again.
 ## After `database-replaced`
 
 WhatsApp was reinstalled or restored, and the old position means nothing. Tell the owner,
-and on their word run `<script> restart --since <the day of the last run that worked>`:
-it reads from that date and skips what was already read. File it as a normal batch, with
-its cursor. While it says `more: true`, continue with
-`next --cursor "<cursor>" --since <the same day>`.
+and on their word run `<script> restart --cursor "<the cursor live-cursor gives>"`. It
+reads from a week before the last message read at that cursor, because messages reach the
+Mac days late, and what an earlier batch had comes back only as context. `started`
+is the day it reads from. With no date kept for that cursor it asks for `--since <date>`: give a day
+well before the last run that worked. File it as a normal batch, with its cursor. While
+it says `more: true`, continue with `next --cursor "<cursor>" --since <started>`.
+
+## After `no-list`
+
+`detail` says why. `conversations`: the list is missing or broken. `entry N: …`: it holds a
+word nobody knows, and `mark` on that conversation repairs it. `unmatched`: a direct
+conversation the owner took out or marked personal is no longer in WhatsApp, and another
+one with no entry, whose id is not a phone number, would enter. It may be the same person
+under a new id. The owner looks at `chats`, where `listed_but_not_found` names the old
+entry, marks the new conversation if it is the same person, and runs
+`<script> mark <old id> --forget`. Nothing is lost meanwhile: the cursor waits.

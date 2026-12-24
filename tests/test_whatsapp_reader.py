@@ -7,8 +7,12 @@ be pointed at another folder and another database. It is macOS code (launchd
 starts it, macOS guards what it reads), so on any other system the suite says
 so and passes. Everything in the fixture is made up.
 """
+import contextlib
+import importlib.util
+import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -22,6 +26,11 @@ if hasattr(sys.stdout, "reconfigure"):
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = REPO / "elephant-whatsapp" / "assets" / "reader" / "reader.c"
+SCRIPT = REPO / "elephant-whatsapp" / "assets" / "scripts" / "whatsapp.py"
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location("whatsapp", SCRIPT)
+wa = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(wa)
 APPLE = 978307200
 ANA = "5500000000001@s.whatsapp.net"
 BOB = "5500000000002@s.whatsapp.net"      # never answered
@@ -93,9 +102,10 @@ class Box:
         return subprocess.run([str(self.reader)], capture_output=True, timeout=20, env={
             "EW_ROOT": str(self.root), "EW_DB": str(self.dbpath), **(env or {})})
 
-    def ask(self, env=None, **req):
+    def ask(self, env=None, waiting=True, **req):
         self.n += 1
         rid = f"{self.n:08x}"
+        (self.root / "exchange" / "lock").write_text(rid if waiting else "ffffffff")
         (self.root / "exchange" / "request.json").write_text(
             json.dumps({"id": rid, "kind": "messages", **req}), encoding="utf-8")
         self.proc = self.run(env)
@@ -110,18 +120,256 @@ def texts(rows, context=0):
     return [r["text"] for r in rows if r["context"] == context]
 
 
+INJECTED = """#include <unistd.h>
+__attribute__((constructor)) static void go(void) { write(1, "INJECTED", 8); _exit(9); }
+"""
+
+
+def holds(base, reader):
+    """What another program of the same user could try on the reader."""
+    lib, src = base / "inj.dylib", base / "inj.c"
+    src.write_text(INJECTED)
+    subprocess.run(["clang", "-dynamiclib", "-o", str(lib), str(src)], check=True, capture_output=True)
+    bare = base / "bare"
+    subprocess.run(["clang", "-std=c11", "-DELEPHANT_WHATSAPP_TEST", "-o", str(bare), str(SOURCE), "-lsqlite3"], check=True)
+    env = {"DYLD_INSERT_LIBRARIES": str(lib), "EW_ROOT": str(base), "EW_DB": "/nowhere"}
+    outs = [subprocess.run([str(x)], capture_output=True, env=env).stdout for x in (bare, reader)]
+    record("code of another program does not load into the reader (it does without the signature)",
+           outs[0] == b"INJECTED" and outs[1] == b"", outs)
+
+    old = (time.time() - 49 * 3600,) * 2
+    b = Box(base, reader, "links")
+    theirs = base / "theirs"
+    theirs.mkdir()
+    victims = [theirs / n for n in ("report.txt", "abc123.md", "raw-aabbccdd.jsonl")]
+    for v in victims:
+        v.write_text("x")
+        os.utime(v, old)
+    for name in ("batches", "exchange"):
+        shutil.rmtree(b.root / name)
+        (b.root / name).symlink_to(theirs)
+    b.run()
+    record("a link in the place of a folder is refused, nothing of its target goes", all(v.exists() for v in victims))
+    (theirs / "request.json").write_text(json.dumps({"id": "aabbccddee", "kind": "messages"}))
+    (theirs / "lock").write_text("aabbccddee")
+    b.run()
+    record("and nothing is read from it or written in it",
+           (theirs / "request.json").exists() and not (theirs / "raw-aabbccddee.jsonl").exists())
+    whole = base / "linked-root"
+    whole.symlink_to(b.root)
+    (b.root / "batches").unlink()
+    (b.root / "batches").mkdir()
+    mine = b.root / "batches" / "abc123.md"
+    mine.write_text("x")
+    os.utime(mine, old)
+    code = b.run({"EW_ROOT": str(whole)}).returncode
+    record("nor through a link higher up", code == 3 and mine.exists(), code)
+
+    b = Box(base, reader, "sweep")
+    keep = [b.root / "batches" / n for n in ("notes.md", "abc123.txt", "abc123.md.bak", "photo.jpg")]
+    drop = [b.root / "batches" / n for n in ("abc123.md", "abc123.json", "abc123.md.tmp")]
+    for f in keep + drop:
+        f.write_text("x")
+        os.utime(f, old)
+    raw = b.root / "exchange" / "raw-aabbccddeeff0011.jsonl"
+    raw.write_text("x")
+    os.utime(raw, (time.time() - 2 * 3600,) * 2)
+    b.run()
+    record("only files with the names of a batch are swept, and raw answers after an hour",
+           all(f.exists() for f in keep) and not any(f.exists() for f in [*drop, raw]))
+
+    say(b.db, 4, "do time")
+    head, _ = b.ask(since=1, waiting=False)
+    record("an answer nobody waits for any more is not left on the disk",
+           head is None and not list((b.root / "exchange").glob("raw-*")))
+
+
+def broken(base, reader):
+    """A page of the database damaged in the middle of the messages."""
+    b = Box(base, reader, "broken")
+    for i in range(6):
+        say(b.db, 4, f"parte {i}")
+    say(b.db, 4, "Z" * 40000)
+    head, rows = b.ask(since=1)
+    record("whole, it reads", head and len(rows) == 7)
+    b.answer.unlink()
+    b.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    b.db.close()
+    data = bytearray(b.dbpath.read_bytes())
+    size = int.from_bytes(data[16:18], "big")
+    # Each page the long text fills now says it is followed by one that does not exist.
+    for i in range(size, len(data), size):
+        if data[i + 4:i + size] == b"Z" * (size - 4):
+            data[i:i + 4] = b"\x7f\xff\xff\xff"
+    b.dbpath.write_bytes(data)
+    head, rows = b.ask(since=1)
+    record("a reading that breaks in the middle is no answer, and leaves no part of one",
+           b.proc.returncode == 4 and head is None and not list((b.root / "exchange").glob("raw-*")), (b.proc.returncode, head, len(rows), [x.name for x in (b.root / "exchange").iterdir()]))
+
+
+def moved(base, reader):
+    """A conversation whose id changes from a phone number to a @lid."""
+    b = Box(base, reader, "moved")
+    say(b.db, 1, "respondi", 4000, mine=1)
+    head, _ = b.ask()
+    cur = {"db": head["db"], "pk": head["pk"]}
+    _, rows = b.ask(kind="list")
+    row = next(r for r in rows if r["id"] == ANA)
+    say(b.db, 1, "assunto da Ana")
+    b.db.execute("UPDATE ZWACHATSESSION SET ZCONTACTJID='555000@lid' WHERE Z_PK=1")
+    b.db.commit()
+    where = {"id": ANA, "pk": row["pk"], "db": row["db"]}
+    b.listing({"chats": [{**where, "in": False}]})
+    head, rows = b.ask(after=cur)
+    record("a conversation taken out stays out when its id changes", head["state"] == "empty" and rows == [], (head, rows))
+    b.listing({"chats": [{**where, "mark": "personal"}]})
+    head, rows = b.ask(after=cur)
+    record("a personal one keeps its mark", texts(rows) == ["assunto da Ana"] and {r["chat"] for r in rows} == {ANA}, rows)
+    for entry in ({"in": False}, {"mark": "personal"}):
+        b.listing({"chats": [{"id": ANA, **entry}]})
+        head, rows = b.ask(after=cur)
+        record(f"with no row to follow, the source stops for the owner to say: {entry}",
+               head == {"state": "no-list", "detail": "unmatched"} and rows == [], head)
+    b.listing({"chats": [{"id": ANA, "in": False}, {"id": "555000@lid", "in": True}]})
+    head, rows = b.ask(after=cur)
+    record("and goes on once the new conversation has its own entry", texts(rows) == ["assunto da Ana"], head)
+
+
+def rounds(base, reader):
+    """Reader, cleaning and `done` together, one round after another."""
+    def box(name):
+        b = Box(base, reader, name)
+        os.environ["ELEPHANT_WHATSAPP_HOME"] = str(b.root)
+        wa.start_reader = lambda: (b.run(), True)[1]
+        return b
+
+    def run(*args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wa.main([str(a) for a in args])
+        return json.loads(out.getvalue())
+
+    def turn(cursor, *more, done=True, cmd="next"):
+        """(cursor, news, context) of one run; `done` is the commit that landed."""
+        out = run(cmd, *(["--cursor", cursor] if cursor else []), *more)
+        lines = Path(out["file"]).read_text(encoding="utf-8").splitlines() if out.get("file") else []
+        if done and out.get("batch"):
+            run("done", out["batch"])
+        said = [re.sub(r"^.*?\] [^:]*: ", "", x) for x in lines if x.startswith("- ")]
+        old = [x.startswith("- (context)") for x in lines if x.startswith("- ")]
+        return out.get("cursor"), [x for x, o in zip(said, old) if not o], [x for x, o in zip(said, old) if o], out["state"]
+
+    def older(b, pk, minutes=30):
+        b.db.execute("UPDATE ZWAMESSAGE SET ZMESSAGEDATE=ZMESSAGEDATE-? WHERE Z_PK=?", (minutes * 60, pk))
+        b.db.commit()
+
+    ask = "consegue me mandar o contrato até sexta?"
+    b = box("r1")
+    c, *_ = turn(None)
+    say(b.db, 1, "oi, respondi", 900, mine=1)
+    say(b.db, 1, ask, 90)
+    say(b.db, 1, "a senha do portal é gato123", 89)
+    c, news, _, _ = turn(c)
+    first = news
+    say(b.db, 1, "o prazo mudou para segunda", 60)
+    c, news, old, _ = turn(c)
+    record("two rounds: each message is news once, masked, and then context",
+           first == ["oi, respondi", ask, "a senha do portal é [secret]"] and news == ["o prazo mudou para segunda"] and old == first,
+           (first, news, old))
+    record("nothing of either round is left on the disk",
+           not [*(b.root / "batches").iterdir(), *(b.root / "exchange").iterdir()])
+    record("a third with nothing new is empty", turn(c)[3] == "empty")
+
+    b = box("r2")
+    c, *_ = turn(None)
+    say(b.db, 2, ask, 40)
+    pk = say(b.db, 2, "sim", 5, mine=1)
+    c, news, _, _ = turn(c)
+    waited = news == []
+    older(b, pk)
+    c, news, old, _ = turn(c)
+    record("a first reply still waiting its 20 minutes brings question and yes together",
+           waited and news == [ask, "sim"], (waited, news, old))
+
+    b = box("r3")
+    say(b.db, 1, "oi, respondi", 900, mine=1)
+    c, *_ = turn(None)
+    say(b.db, 1, ask, 90)
+    say(b.db, 1, "obrigada!", 89)
+    c, *_ = turn(c)
+    say(b.db, 1, "sim", 30, mine=1)
+    c, news, old, _ = turn(c)
+    record("a yes a round later is kept, with thanks in between", news == ["sim"] and ask in old, (news, old))
+
+    b = box("r4")
+    c, *_ = turn(None)
+    say(b.db, 2, ask, 90)
+    say(b.db, 2, "sim", 80, mine=1)
+    c, news, *_ = turn(c, "--limit", 1)
+    c, more, old, _ = turn(c, "--limit", 1)
+    record("nor does the end of a page between them lose it", news == [ask] and more == ["sim"] and old == [ask], (news, more, old))
+
+    b = box("r5")
+    say(b.db, 1, "respondi", 900, mine=1)
+    start, *_ = turn(None)
+    say(b.db, 1, "decidimos comprar a casa", 60)
+    say(b.db, 2, ask, 50)
+    say(b.db, 2, "sim", 40, mine=1)
+    after, news, *_ = turn(start)
+    _, again, *_ = turn(start)
+    record("undoing the commit of a round brings all of it back, a new conversation included",
+           len(news) == 3 and again == news, (news, again))
+    say(b.db, 1, "a escritura sai em março", 30)
+    record("and the next cursor goes on from there", turn(after)[1] == ["a escritura sai em março"])
+
+    b = box("r6")
+    for i in range(20):
+        say(b.db, 1, f"mensagem {i} antiga", 900, mine=1)
+    c, *_ = turn(None)
+    b.db.execute("DELETE FROM ZWAMESSAGE WHERE Z_PK>10")
+    b.db.commit()
+    for i in range(14):
+        say(b.db, 1, f"nova mensagem {i}", 60, stanza=f"N{i}")
+    record("a backup put back under the same name is noticed past the cursor", turn(c)[3] == "database-replaced")
+    got = turn(c, cmd="restart")
+    record("and the restart delivers every message of it", [f"nova mensagem {i}" for i in range(14)] == [x for x in got[1] if "nova" in x], got)
+
+    b = box("r7")
+    say(b.db, 1, "respondi", 900, mine=1)
+    c, *_ = turn(None)
+    say(b.db, 1, "a obra termina em maio", 60)
+    c, *_ = turn(c)
+    b.db.execute("UPDATE Z_METADATA SET Z_UUID='BBBBBBBB-0000-4000-8000-000000000002'")
+    b.db.commit()
+    say(b.db, 1, "o pintor chegou atrasado", 60 * 24 * 3)
+    stopped = turn(c)[3]
+    new, news, old, _ = turn(c, cmd="restart")
+    record("after another database, the restart gives a message dated days before the last one read, and repeats none",
+           stopped == "database-replaced" and "o pintor chegou atrasado" in news and "a obra termina em maio" not in news, (stopped, news, old))
+    record("and its cursor is good for the next round", turn(new)[3] == "empty")
+
+    b = box("r8")
+    say(b.db, 1, "respondi", 900, mine=1)
+    c, *_ = turn(None)
+    for i in range(30):
+        say(b.db, 1, None, 60)
+    c2, _, _, state = turn(c)
+    record("a database whose texts are all empty is said, and the cursor holds", state == "no-text" and c2 is None, (state, c2))
+
+
 def main():
     if sys.platform != "darwin":
         print("the reader is macOS code: nothing to build on this system")
         return 0
-    base = tempfile.mkdtemp(prefix="ew-reader-")
+    # Resolved, because the reader refuses a path that goes through a link.
+    base = Path(tempfile.mkdtemp(prefix="ew-reader-")).resolve()
     try:
-        reader = Path(base) / "reader"
-        built = subprocess.run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                                "-DELEPHANT_WHATSAPP_TEST", "-o", str(reader), str(SOURCE), "-lsqlite3"],
-                               capture_output=True, text=True)
-        record("the reader builds with no warning", built.returncode == 0, built.stderr)
-        if built.returncode:
+        reader = base / "reader"
+        try:   # with the very steps that build the one installed
+            wa.build_reader(reader, "-Wextra", "-Werror", "-DELEPHANT_WHATSAPP_TEST")
+            record("the reader builds with no warning, signed", True)
+        except SystemExit as e:
+            record("the reader builds with no warning, signed", False, e)
             return 1
 
         b = Box(base, reader, "main")
@@ -164,7 +412,7 @@ def main():
         record("and only once", head["state"] == "empty" and rows == [] and head["pk"] == cur["pk"], head)
 
         ready = say(b.db, 1, "pronta", 30)
-        fresh = say(b.db, 1, "ainda editável", 5)
+        fresh = say(b.db, 1, "ainda editável", 15)
         say(b.db, 1, "atrasada depois da nova", 9000)
         head, rows = b.ask(after=cur)
         record("a message under 20 minutes old waits, and so does the cursor",
@@ -182,6 +430,15 @@ def main():
         record("a first reply brings the messages before it as content",
                texts(rows) == ["mensagem do Bob", "sim"], rows)
         cur["pk"] = head["pk"]
+
+        for kind, what in ((59, "a call"), (15, "a sticker"), (10, "a notice")):
+            b.db.execute("DELETE FROM ZWAMESSAGE WHERE ZCHATSESSION=3")
+            b.db.commit()
+            say(b.db, 3, "oi de alguém")
+            say(b.db, 3, None, mine=1, kind=kind)
+            record(f"{what} by the owner is not a reply", b.ask(after=cur)[1] == [])
+        b.db.execute("DELETE FROM ZWAMESSAGE WHERE ZCHATSESSION=3")
+        b.db.commit()
 
         for i in range(5):
             say(b.db, 1, f"lote {i}")
@@ -257,8 +514,8 @@ def main():
         record("an open that hangs ends as no permission",
                head == {"state": "no-permission", "detail": "timeout"}, head)
 
-        old = b.root / "batches" / "old.md"
-        new = b.root / "batches" / "new.md"
+        old = b.root / "batches" / "0000aa.md"
+        new = b.root / "batches" / "0000bb.md"
         for f in (old, new):
             f.write_text("x")
         os.utime(old, (time.time() - 49 * 3600,) * 2)
@@ -268,8 +525,13 @@ def main():
         record("an id that is not one writes nothing",
                b.run().returncode == 3 and not list(b.root.parent.glob("**/*evil*")))
 
-        shipped = Path(base) / "shipped"
-        subprocess.run(["clang", "-o", str(shipped), str(SOURCE), "-lsqlite3"], check=True)
+        holds(base, reader)
+        broken(base, reader)
+        moved(base, reader)
+        rounds(base, reader)
+
+        shipped = base / "shipped"
+        wa.build_reader(shipped)
         blob = shipped.read_bytes()
         record("the shipped build cannot be pointed elsewhere", b"EW_DB" not in blob and b"EW_ROOT" not in blob)
         symbols = subprocess.run(["nm", "-u", str(shipped)], capture_output=True, text=True).stdout.split()

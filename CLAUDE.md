@@ -137,7 +137,8 @@ Do this on a branch, land it through a PR, then tag the **merge commit** — the
 
 ## The WhatsApp reader
 
-- **A change to `elephant-whatsapp/assets/reader/reader.c` costs every user a step.** The
+- **A change to `elephant-whatsapp/assets/reader/reader.c`, or to how `whatsapp.py`
+  compiles and signs it, costs every user a step.** The
   build is signed ad hoc, so a new one probably loses Full Disk Access until the owner
   turns it on again. What can live in `whatsapp.py` does.
 - **Nothing real goes in the repository**: no message, name, number or group in a

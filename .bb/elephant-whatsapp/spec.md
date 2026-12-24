@@ -106,12 +106,17 @@ loaded from the branch for that run only, not installed.
 - System notices, stickers and reactions are dropped. A short reply such as "ok" stays
   when the conversation has other content in the batch, because it can be the owner
   accepting a commitment. A conversation holding only such replies is dropped, unless
-  a bare yes or no answers something said right before, even in an earlier batch.
+  a bare yes or no answers something somebody else said and that person had not yet
+  answered, even in an earlier batch and with chatter in between.
 - Passwords, access and verification codes, API keys, CPF, card numbers, bank account
-  data, payment slip numbers and Pix keys are replaced by a marker that names the kind.
-- Phone numbers never reach the model. Someone with no saved name appears by the
-  name they use on WhatsApp, marked with `~`, or as an unsaved contact with a stable
-  alias inside the batch.
+  data, payment slip numbers, Pix keys and identity documents (RG, CNH, passport, CNPJ)
+  are replaced by a marker that names the kind. A short message answering a request for a
+  password or a code is masked whole.
+- Phone numbers never reach the model, in the owner's list either: it shows short ids.
+  Someone with no saved name appears by the name they use on WhatsApp, said to be one they
+  chose, or as an unsaved contact with a stable alias inside the batch.
+- Each line says `OWNER` or `OTHER` before the name and outside it. A name that would pass
+  for the owner becomes an alias.
 - No note quotes a message. The source record names the conversation, the dates and
   `channel: whatsapp`.
 
@@ -141,11 +146,14 @@ loaded from the branch for that run only, not installed.
 - The routine advances the cursor, in the same commit as the notes. The reader never
   does.
 - A large backlog is delivered in parts, oldest first.
-- Every answer is one of six states: `ok`, `empty`, `no-permission`, `no-list`,
-  `schema-changed`, `database-replaced`. No answer means the reader stopped. Only `ok`
+- Every answer is one of seven states: `ok`, `empty`, `no-permission`, `no-list`,
+  `schema-changed`, `no-text`, `database-replaced`. No answer means the reader stopped. Only `ok`
   and `empty` move the cursor. A long silence with `empty` is normal, not a failure.
 - A replaced database stops the source until the owner confirms the restart, which
-  goes back to the date of the last message read and skips what was already read.
+  goes back to a week before the last message read, since messages arrive days late, and
+  brings what was already read only as context.
+- What was read is known by the cursor its batch ended on, so undoing a commit of the
+  memory brings the messages back.
 
 ## Behavior
 
@@ -185,6 +193,11 @@ loaded from the branch for that run only, not installed.
 | 26  | WHEN the plugin updates and the reader did not change THEN it is not rebuilt                |
 | 27  | WHEN the reader changed THEN the owner is told the permission may need turning on again     |
 | 28  | WHEN a conversation has no mark THEN the model decides which notes are personal             |
+| 29  | WHEN every new message is empty THEN it says `no-text` and the cursor holds                 |
+| 30  | WHEN a listed conversation changes id THEN its entry follows it, or the source stops        |
+| 31  | WHEN the list holds an unknown word THEN it says `no-list` and reads nothing                |
+| 32  | WHEN the reader answers after nobody waits THEN the answer is not kept                      |
+| 33  | WHEN a folder of the exchange is a link THEN the reader refuses it                          |
 
 ## Metric
 
@@ -208,6 +221,14 @@ marked personal; in the others it is a count.
   before any SQLite call: the reader.
 - `mode=ro` still needs the `-wal` and `-shm` files, and `immutable=1` missed the
   newest messages in a test: the reader's connection.
+- Whether WhatsApp really moves a conversation from a phone number to a `@lid` is not
+  known. The reader accepts both, and row 30 covers it without depending on the answer.
+- Old history downloaded later enters as news with its old dates, and a message that
+  arrives empty beside others and is filled afterwards is never read again: the cursor.
+- A direct conversation with disappearing messages leaves the list when the owner's last
+  reply expires: the reader's choice of conversations.
+- A person's entity page has no `personal` tag, so `check` cannot tell private text
+  written there: the procedure forbids it.
 - Any process of the owner's user can write a request or edit the conversation list,
   and so widen what the reader delivers: the exchange folder and the list.
 - `state.py` accepts only `date` and `commit` cursors, and `after` rejects anything
