@@ -145,6 +145,21 @@ def holds(base, reader):
         record("code of another program does not load into the reader (it does without the signature)",
                outs[0] == b"INJECTED" and outs[1] == b"", (outs, sip))
 
+    sign, wa.SIGN = wa.SIGN, [x for x in wa.SIGN if x not in ("--options", "runtime")]
+    os.environ["ELEPHANT_WHATSAPP_HOME"] = str(base / "unsigned")
+    wa.folder("bin")
+    wa.reader_path().write_text("the old reader")
+    try:
+        wa.compile_reader()
+        refused = False
+    except SystemExit:
+        refused = True
+    finally:
+        wa.SIGN = sign
+    record("a reader without the protected signature is refused, and the old one stays",
+           refused and [f.name for f in (base / "unsigned" / "bin").iterdir()] == [wa.reader_path().name]
+           and wa.reader_path().read_text() == "the old reader")
+
     old = (time.time() - 49 * 3600,) * 2
     b = Box(base, reader, "links")
     theirs = base / "theirs"
@@ -245,6 +260,28 @@ def moved(base, reader):
     record("and goes on once the new conversation has its own entry", texts(rows) == ["assunto da Ana"], head)
 
 
+def born(base, reader):
+    """A conversation that is born again under a @lid while the old one stays."""
+    b = Box(base, reader, "born")
+    say(b.db, 1, "respondi", 4000, mine=1)
+    head, _ = b.ask()
+    cur = {"db": head["db"], "pk": head["pk"]}
+    b.db.execute("INSERT INTO ZWACHATSESSION VALUES(20,'555000@lid','Ana Teste')")
+    b.db.execute("INSERT INTO ZWACHATSESSION VALUES(21,'666000@lid','Outra Pessoa')")
+    say(b.db, 21, "oi, tudo certo por lá", mine=1)
+    for entry in ({"in": False}, {"mark": "personal"}):
+        b.listing({"chats": [{"id": ANA, **entry}]})
+        record(f"a new @lid with another name enters: {entry}", b.ask(after=cur)[0]["state"] == "ok")
+    say(b.db, 20, "assunto da Ana", mine=1)
+    for entry in ({"in": False}, {"mark": "personal"}):
+        b.listing({"chats": [{"id": ANA, **entry}]})
+        head, rows = b.ask(after=cur)
+        record(f"one with the same name stops the source: {entry}", head == {"state": "no-list", "detail": "unmatched"} and not rows, head)
+    b.listing({"chats": [{"id": ANA, "in": False}, {"id": "555000@lid", "in": False}]})
+    head, rows = b.ask(after=cur)
+    record("and once it is marked too, the rest goes on without it", texts(rows) == ["oi, tudo certo por lá"], rows)
+
+
 def rounds(base, reader):
     """Reader, cleaning and `done` together, one round after another."""
     def box(name):
@@ -341,6 +378,8 @@ def rounds(base, reader):
     for i in range(14):
         say(b.db, 1, f"nova mensagem {i}", 60, stanza=f"N{i}")
     record("a backup put back under the same name is noticed past the cursor", turn(c)[3] == "database-replaced")
+    part = [turn(c, "--limit", 5, cmd="restart")[1] for _ in range(2)]
+    record("a restart undone in it starts again with the same messages", len(part[0]) == 5 and part[0] == part[1], part)
     got = turn(c, cmd="restart")
     record("and the restart delivers every message of it", [f"nova mensagem {i}" for i in range(14)] == [x for x in got[1] if "nova" in x], got)
 
@@ -357,6 +396,53 @@ def rounds(base, reader):
     record("after another database, the restart gives a message dated days before the last one read, and repeats none",
            stopped == "database-replaced" and "o pintor chegou atrasado" in news and "a obra termina em maio" not in news, (stopped, news, old))
     record("and its cursor is good for the next round", turn(new)[3] == "empty")
+
+    b = box("r9")
+    say(b.db, 1, "respondi", 900, mine=1)
+    c, *_ = turn(None)
+    b.db.execute("UPDATE Z_METADATA SET Z_UUID='BBBBBBBB-0000-4000-8000-000000000002'")
+    for i in range(3):
+        say(b.db, 1, f"recente antes {i}", 300)
+        say(b.db, 1, f"história de dois anos {i}", 60 * 24 * 730)
+    say(b.db, 1, "recente por último", 200)
+    p1, first, *_ = turn(c, "--limit", 2, cmd="restart")
+    p2, second, *_ = turn(p1, "--limit", 2)
+    record("after a page of the restart the date still holds", len(first) == len(second) == 2 and not any("história" in x for x in first + second),
+           (first, second))
+    _, again, *_ = turn(p1, "--limit", 2)
+    record("undoing one page of the restart brings that page back", again == second, (again, second))
+    p3, third, *_ = turn(p2)
+    record("and the rest comes once", sorted(first + second + third) == sorted(
+        ["respondi", *(f"recente antes {i}" for i in range(3)), "recente por último"]), (first, second, third))
+    say(b.db, 1, "chegou atrasada mesmo", 60 * 24 * 20)
+    record("over, the restart no longer holds back what arrives late", turn(p3)[1] == ["chegou atrasada mesmo"])
+    _, news, *_ = turn(c, cmd="restart")
+    record("undoing the whole restart and doing it again loses nothing", {"respondi", "recente por último"} <= set(news), news)
+
+    b = box("r10")
+    c, *_ = turn(None)
+    for i in range(15):
+        say(b.db, 2, f"parte {i} do pedido longo", 40)
+    pk = say(b.db, 2, "sim", 5, mine=1)
+    c, news, *_ = turn(c)
+    older(b, pk)
+    record("all of a long question comes with the first reply that waited", len(turn(c)[1]) == 16 and news == [])
+
+    b = box("r11")
+    say(b.db, 1, "respondi", 900, mine=1)
+    c, *_ = turn(None)
+    ids = {x["name"]: x["id"] for x in run("chats")["chats"]}
+    run("mark", ids["Ana Teste"], "--out", "--mark", "personal")
+    b.db.execute("UPDATE ZWACHATSESSION SET ZCONTACTJID='555000@lid' WHERE Z_PK=1")
+    b.db.commit()
+    out = run("chats")
+    ana = next(x for x in out["chats"] if x["name"] == "Ana Teste")
+    record("chats shows a conversation whose id changed as the owner left it",
+           (ana["in"], ana["mark"], out["listed_but_not_found"]) == (False, "personal", []), out)
+    run("mark", ana["id"], "--mark", "work")
+    listed = json.loads((b.root / "conversations.json").read_text())["chats"]
+    record("and marking it moves its entry to the new id, still out",
+           [(x["id"], x["in"], x["mark"]) for x in listed if x["id"] != TEAM] == [("555000@lid", False, "work")], listed)
 
     b = box("r8")
     say(b.db, 1, "respondi", 900, mine=1)
@@ -538,6 +624,7 @@ def main():
         holds(base, reader)
         broken(base, reader)
         moved(base, reader)
+        born(base, reader)
         rounds(base, reader)
 
         shipped = base / "shipped"

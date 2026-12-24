@@ -111,7 +111,8 @@ loaded from the branch for that run only, not installed.
 - Passwords, access and verification codes, API keys, CPF, card numbers, bank account
   data, payment slip numbers, Pix keys and identity documents (RG, CNH, passport, CNPJ)
   are replaced by a marker that names the kind. A short message answering a request for a
-  password or a code is masked whole.
+  password or a code is masked whole, unless it plainly says something else (a verb, a sum,
+  a moment). After a Pix key, a document or a card, only what has the shape of one is.
 - Phone numbers never reach the model, in the owner's list either: it shows short ids.
   Someone with no saved name appears by the name they use on WhatsApp, said to be one they
   chose, or as an unsaved contact with a stable alias inside the batch.
@@ -195,9 +196,11 @@ loaded from the branch for that run only, not installed.
 | 28  | WHEN a conversation has no mark THEN the model decides which notes are personal             |
 | 29  | WHEN every new message is empty THEN it says `no-text` and the cursor holds                 |
 | 30  | WHEN a listed conversation changes id THEN its entry follows it, or the source stops        |
-| 31  | WHEN the list holds an unknown word THEN it says `no-list` and reads nothing                |
+| 31  | WHEN the list holds a word, a field or an id it does not know THEN it says `no-list`        |
 | 32  | WHEN the reader answers after nobody waits THEN the answer is not kept                      |
 | 33  | WHEN a folder of the exchange is a link THEN the reader refuses it                          |
+| 34  | WHEN no candidate of a batch deserves a note THEN the run says so and the cursor advances   |
+| 35  | WHEN a page of a restart is undone THEN that page comes back                                |
 
 ## Metric
 
@@ -224,7 +227,13 @@ marked personal; in the others it is a count.
 - macOS enforces the hardened runtime only with System Integrity Protection on. With it
   off, another program can load code into the reader: the reader's signature.
 - Whether WhatsApp really moves a conversation from a phone number to a `@lid` is not
-  known. The reader accepts both, and row 30 covers it without depending on the answer.
+  known. The reader accepts both. Row 30 covers a new id in the same row, and a new row
+  while the old one is gone or has the same name. A new row with another name, beside the
+  old one, enters as somebody else.
+- A short password that is also a sentence ("I left early") passes after a request for one,
+  and two plain words sent after a request for a Pix key do too: the cleaner.
+- A first reply that waited brings up to 100 messages of the day before it: the reader.
+- Up to four empty messages alone hold the cursor for two days, then go: the cleaner.
 - Old history downloaded later enters as news with its old dates, and a message that
   arrives empty beside others and is filled afterwards is never read again: the cursor.
 - A direct conversation with disappearing messages leaves the list when the owner's last

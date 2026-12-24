@@ -38,7 +38,9 @@ What is below is how it works after that.
   deletes only files named as its own.
 - **The masks and the noise filter** (`assets/scripts/whatsapp.py`), outside the reader
   so that changing one never costs the permission. A secret sent alone, right after
-  someone asked for it, is masked too, and a short answer is masked whole.
+  someone asked for it, is masked too, and a short answer to a request for a password or a
+  code is masked whole. A first version did that after a Pix key, a door key or a card as
+  well, and hid "I paid this morning" and "I left it at the door".
 - **Who is speaking is said outside the name.** Each line of a batch starts with `OWNER`
   or `OTHER`, a name goes between quotes, and one that would pass for the owner is
   replaced by an alias. With this, the extractor was fooled in none of three runs, one of
@@ -49,10 +51,10 @@ What is below is how it works after that.
   memory brings its messages back, since what was read is known by cursor.
 - **A replaced database is noticed** even when it is an older backup that has since grown
   past the cursor, by the last messages the cursor stood on. `restart --cursor` finds the
-  day to start from by itself.
+  day to start from by itself and keeps to it until its last page.
 - **A conversation keeps its entry in the owner's list if WhatsApp changes its id**, by
-  the row it has in the database. When there is no row to follow and it might be one the
-  owner took out, the source stops and asks.
+  the row it has in the database. When there is no row to follow, or a new conversation has
+  the name of one the owner took out, the source stops and asks.
 - **`no-text`**, the state for messages that arrive and are all empty: the text moved
   somewhere else, and an advancing cursor would have hidden it.
 - **`/elephant-whatsapp:source`**, the procedure `catch-up` follows for this source and
@@ -63,5 +65,6 @@ What is below is how it works after that.
   to it.
 - **`check`**, which reads what is not committed yet and names any note with the
   `personal` tag missing, a quoted message, whole or in part, a value such as a phone
-  number, or no source. It follows a loop to the fact it came from, and finding no note
-  at all is a problem.
+  number, or a conversation filed as the owner's own words. It follows a loop to the fact
+  it came from. Finding no note at all is a problem, unless the run says that no candidate
+  deserved one.

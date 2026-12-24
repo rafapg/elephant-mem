@@ -102,6 +102,12 @@ def masks():
         ("RG 12.345.678-9", "345"), ("12.345.678-X", "345"), ("rg: 123456789", "456"), ("CNPJ 12.345.678/0001-95", "678"),
         ("passaporte FA123456", "123456"), ("CNH 01234567890", "4567"), ("a chave é ana@exemplo.com", "ana@"),
         ("bradesco 1234 56789-0", "56789"), ("chave pix 98765-4321, no nome da Ana", "98765"),
+        ("conta é 56789-0", "56789"), ("usa Batata2026 como senha", "Batata"), ("usa batata como senha", "batata"),
+        ("use hunter as the password", "hunter"), ("senha 12/05/1990", "1990"), ("password 1990-05-12", "1990"),
+        ("use 4829 para confirmar", "4829"), ("bradesco 1234 567890", "567890"),
+        ("00190.00009 01234.567890 12345.678901 2 99990000012345 24/12/2026", "567890"),
+        ("venc. 24.12.2026 00190.00009 01234.567890 12345.678901 2 99990000012345", "567890"),
+        ("00190500954014481606906809350314337370000000100 24/12/2026", "0019050"),
         ("-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----", "QUJD"),
     ]
     for text, secret in hidden:
@@ -114,7 +120,10 @@ def masks():
             "são 120 pessoas e 30 mesas", "passou no teste", "chego às 14h30", "a conta deu 150 reais",
             "ana@exemplo.com vai participar", "o código entra em vigor em 2026-12-28",
             "a senha do portal expirou, avisa o Carlos", "qual é a senha", "a senha não funciona no sistema",
-            "senha incorreta", "usamos 4 cartões, 12/28 vence", "use 2000 reais", "vendemos 12345678 unidades"]
+            "use 1500 g", "use 2000 metros de cabo", "caixa 2500 3000 parafusos",
+            "a senha do portal expira em março", "a senha expira em 24/12/2026", "pedido nº 1198765432".replace("º", "o"),
+            "protocolo 1198765432", "3000-4000 reais", "vieram 3000-4000 pessoas", "conta 2500 reais", "a conta é 1500 reais",
+            "código de rastreio: NL987654321BR", "rastreio NL987654321BR", "senha incorreta", "usamos 4 cartões, 12/28 vence", "use 2000 reais", "vendemos 12345678 unidades"]
     for text in kept:
         record(f"kept: {text[:38]!r}", wa.mask(text) == text, wa.mask(text))
     slow = []
@@ -219,6 +228,21 @@ def batches():
         ([msg("me passa o cartão", mine=1), msg("4111 1111 1111 1111"), msg("12/28"), msg("123")], "12/28"),
         ([msg("me manda a senha", mine=1, context=1), msg("batata azul"), msg("fechamos o contrato hoje")], "batata"),
     ]
+    talk = ["paguei hoje cedo", "deixei na portaria", "pago 500 amanhã", "R$ 500 amanhã", "amanhã cedo", "tá na mesa", "não sei ainda", "já mandei"]
+    lost = [(q, r) for q in ("me manda o pix", "cadê a chave do apartamento?", "me passa o cartão", "me manda o cpf", "qual a senha?", "me manda o código")
+            for r in talk if r not in wa.clean([msg(q, mine=1), msg(r), msg("a reunião ficou para terça")], {})[0]]
+    record("what somebody says after such a request is not taken for the value", not lost, lost)
+    lost = [(q, r) for q in ("me manda o pix", "cadê a chave do apartamento?", "me passa o cartão")
+            for r in ("1500", "12/10/2026", "batata azul") if f": {r}" not in wa.clean([msg(q, mine=1), msg(r), msg("a reunião ficou para terça")], {})[0]]
+    record("after a Pix key, a door key or a card, a price, a date and two words stay", not lost, lost)
+    kept = [(q, r) for q, r in [("qual a senha?", "12/05/1990"), ("qual a senha?", "1500"), ("me manda o código", "4829"), ("me manda o pix", "11987654321"),
+                                ("me manda o pix", "ana@exemplo.com"), ("me passa o cpf", "11144477735"), ("manda o passaporte", "FA1234567")]
+            if r in wa.clean([msg(q, mine=1), msg(r), msg("a reunião ficou para terça")], {})[0]]
+    text = wa.clean([msg("paguei hoje cedo"), msg("essa é a senha do wifi"), msg("a reunião ficou para terça")], {})[0]
+    record("nor is what came before 'that is the password'", "paguei hoje cedo" in text, text)
+    text = wa.mask("00190.00009 01234.567890 12345.678901 2 99990000012345 24/12/2026")
+    record("the due date beside a slip stays", text == "[payment slip] 24/12/2026", text)
+    record("and the values asked for are still masked", not kept, kept)
     bad = [(secret, t) for rows, secret in exchanges for t in [wa.clean(rows + [msg("a obra começa na segunda feira cedo")], {}, ())[0]]
            if secret in t or "a obra começa na segunda" not in t]
     record("the whole answer to a request for a secret is masked, and the talk goes on", not bad, bad)
@@ -295,7 +319,7 @@ def exchange(home):
     code, out = run("restart", "--cursor", f"{DB}:12345")
     record("with no date kept it asks for one", code == 2 and "--since" in out, out)
 
-    empty = [msg(None) for _ in range(5)]
+    empty = [msg(None, at=int(time.time()) - 3600) for _ in range(5)]
     reader({"state": "ok", "db": DB, "pk": 88, "more": False}, empty)
     code, out = run("next", "--cursor", f"{DB}:80")
     record("messages that are all empty are said, and no cursor is offered",
@@ -304,6 +328,9 @@ def exchange(home):
     code, out = run("next", "--cursor", f"{DB}:80")
     record("one empty message waits for the next, with the cursor",
            code == 0 and out["cursor"] == f"{DB}:80" and out["waiting"] == 1 and out["batch"] is None, out)
+    reader({"state": "ok", "db": DB, "pk": 88, "more": False}, [msg(None), msg(None, kind=15)])
+    code, out = run("next", "--cursor", f"{DB}:80")
+    record("but not for ever: after two days they let it go", out["cursor"] == f"{DB}:88", out)
     reader({"state": "ok", "db": DB, "pk": 88, "more": False}, [*empty[:4], msg("o laudo ficou pronto")])
     code, out = run("next", "--cursor", f"{DB}:80")
     record("beside one with text they do not stop it", out["cursor"] == f"{DB}:88" and out["messages"] == 1, out)
@@ -323,6 +350,8 @@ def exchange(home):
     again = msg("o cano estourou de novo")
     seen = json.loads((home / "seen.json").read_text())
     (home / "seen.json").write_text(json.dumps({**seen, wa.stamp(again): [int(time.time()), "the-old-database", 999]}))
+    places = json.loads((home / "places.json").read_text())
+    (home / "places.json").write_text(json.dumps({**places, f"{DB}:95": {"line": [["the-old-database", 1000], ["abc123", 95]]}}))
     reader({"state": "ok", "db": DB, "pk": 96, "more": False}, [again, msg("o encanador vem amanhã cedo")])
     code, out = run("next", "--cursor", f"{DB}:95")
     record("what was read in the database this one replaced is not news when it comes again", out["messages"] == 1, out)
@@ -361,13 +390,17 @@ def exchange(home):
     chats = json.loads((home / "conversations.json").read_text(encoding="utf-8"))["chats"]
     record("mark keeps one entry per conversation, and a mark alone does not choose",
            [(c["id"], c.get("in"), c["mark"], c["pk"]) for c in chats] == [(TEAM, True, "work", 1), (ANA, None, "personal", 2)], chats)
-    for entry in ({"mark": "pessoal"}, {"in": "não"}, {"in": 0}):
+    for entry in ({"mark": "pessoal"}, {"in": "não"}, {"in": 0}, {"In": False}, {"marca": "personal"}, {"id": "Ana"},
+                  {"id": "5500000000001"}, {"id": None}):
         (home / "conversations.json").write_text(json.dumps({"chats": [{"id": ANA, **entry}]}))
         code, out = run("next", "--cursor", f"{DB}:90")
         record(f"a word the list does not know stops the reading: {entry}", code == 1 and out["state"] == "no-list", out)
-    run("mark", ANA, "--mark", "personal")
-    run("mark", ANA, "--in")
+    (home / "conversations.json").write_text(json.dumps({"chats": [{"id": ANA, "in": False}, {"id": ANA, "in": True}]}))
+    record("nor does the same conversation twice", run("next")[1]["state"] == "no-list")
     reader({"state": "empty", "db": DB, "pk": 90, "more": False})
+    run("mark", ANA, "--mark", "personal")
+    (home / "conversations.json").write_text(json.dumps({"chats": [{"id": ANA, "mark": "pessoal"}]}))
+    run("mark", ANA, "--mark", "personal")
     record("and `mark` repairs it", run("next")[1]["state"] != "no-list")
     run("mark", ANA, "--forget")
     record("an entry can be forgotten", json.loads((home / "conversations.json").read_text())["chats"] == [])
@@ -401,12 +434,16 @@ def notes(home, batch):
         subprocess.run(["git", "-C", str(bundle), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                        check=True, capture_output=True)
 
-    def note(rel, prose="The renovation budget was approved.", tags="[home, personal]", src=f"/sources/2026-09/2026-09-01-{slug}.md", desc="A note"):
+    def note(rel, prose="The renovation budget was approved.", tags="[home, personal]", src=f"/sources/2026-09/2026-09-01-{slug}.md", desc="A note",
+             channel="whatsapp", more=""):
         path = know / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"---\ntype: fact\ndescription: \"{desc}\"\nsources: [{src}]\ntags: {tags}\n---\n{prose}\n", encoding="utf-8")
+        path.write_text(f"---\ntype: fact\ndescription: \"{desc}\"\nsources: [{src}]\n"
+                        + (f"channel: \"{channel}\"\n" if rel.startswith("sources/") else "") + f"{more}tags: {tags}\n---\n{prose}\n", encoding="utf-8")
 
-    def verdict(*files, base=()):
+    said = None
+
+    def verdict(*files, base=(), flags=()):
         nonlocal bundle, know
         bundle = home / f"bundle{next(cases)}"
         know = bundle / "knowledge"
@@ -419,8 +456,9 @@ def notes(home, batch):
         git("commit", "-qm", "x")
         for kwargs in files:
             note(**kwargs)
-        code, out = run("check", batch, "--bundle", bundle)
-        return code, [(p["file"], p["problem"]) for p in out["problems"]]
+        nonlocal said
+        code, said = run("check", batch, "--bundle", bundle, *flags)
+        return code, [(p["file"], p["problem"]) for p in said["problems"]]
     fact, loop, person = "facts/obra.md", "tracking/loops/exame.md", "entities/person/ana.md"
     record("a tagged note passes", verdict(dict(rel=fact)) == (0, []), verdict(dict(rel=fact)))
     missing = [(fact, "personal tag missing")]
@@ -431,7 +469,26 @@ def notes(home, batch):
     out = verdict(dict(rel=fact), dict(rel="facts/b.md", src="/sources/2026-09/2026-09-01-slack.md", tags="[work]", prose="See /facts/obra.md"))
     record("a note of another source that points at it is not", out == (0, []), out)
     out = verdict(dict(rel=f"sources/2026-09/2026-09-01-{slug}.md", src=""), dict(rel=fact), dict(rel="facts/b.md", src="", prose="x"))
-    record("a new note that names no source is caught", out[1] == [("facts/b.md", "a new note that names no source")], out)
+    record("a new note that names no source is pointed at, and does not stop the run, since it may be another source's",
+           out == (0, []) and said["unsourced"] == ["facts/b.md"], (out, said))
+    record_md, slack = f"sources/2026-09/2026-09-01-{slug}.md", "/sources/2026-09/2026-09-01-slack.md"
+    out = verdict(dict(rel=fact), dict(rel=loop, src=slack, prose="Book it. /facts/obra.md", tags="[health]"))
+    record("a loop raised in Slack over a personal fact is held to the tag", out[1] == [(loop, "personal tag missing")], out)
+    out = verdict(dict(rel=fact), dict(rel="facts/b.md", src=slack, tags="[work]", more="relations:\n  derived-from: [/facts/obra.md]\n"))
+    record("and so is a fact derived from one", out[1] == [("facts/b.md", "personal tag missing")], out)
+    old = "sources/2026-08/2026-08-01-whatsapp-0a1b2c-c1.md"
+    out = verdict(dict(rel=fact), dict(rel="facts/b.md", src="/" + old, tags="[home]"), base=[dict(rel=old, src="")])
+    record("and a note from a personal conversation of an older batch", out[1] == [("facts/b.md", "personal tag missing")], out)
+    for label, bad in {"claude-code": "claude-code", "a workspace of it": "claude-code:obra", "none": ""}.items():
+        out = verdict(dict(rel=fact), dict(rel=record_md, src="", channel=bad))
+        record(f"a conversation filed as the owner's own words is caught: {label}",
+               out[1] == [(record_md, "the channel of a WhatsApp source is whatsapp")], out)
+    out = verdict(dict(rel=fact, prose="See /sources/2026-09/x.md"), dict(rel="sources/2026-09/x.md", src="", channel="claude-code"))
+    record("and a note leaning on another new source said to be theirs",
+           out[1] == [(fact, "names a new source said to be the owner's own words")], out)
+    out = verdict()
+    record("when no candidate deserved a note the run says so, and goes on", verdict(flags=["--nothing-filed"]) == (0, []))
+    record("saying it with a note there is a problem", verdict(dict(rel=fact), flags=["--nothing-filed"])[0] == 1)
     out = verdict()
     record("no note at all is a problem and not a pass", out == (1, [(None, "no uncommitted note of this batch was found")]), out)
     out = verdict(dict(rel=fact, desc="Call 11 98765-4321"))
@@ -442,6 +499,15 @@ def notes(home, batch):
     record("only what is new is held against the note", out == (0, []), out)
     out = verdict(dict(rel=fact, prose="The code freeze starts 2026-12-28, see PR 1234. 👨\u200d👩\u200d👧"))
     record("a legitimate note passes", out == (0, []), out)
+    out = verdict(dict(rel=fact, prose="Old line.\n\nCall 11 98765-4321."), base=[dict(rel=fact, prose="Old line.")])
+    here = os.getcwd()
+    os.chdir(home)
+    try:
+        code, relative = run("check", batch, "--bundle", bundle.name)
+    finally:
+        os.chdir(here)
+    record("a value added to an old note is seen, by a relative path too",
+           out[1] == [(fact, "holds a phone number")] and code == 1, (out, relative))
 
     long = "a reforma da cozinha começa na segunda e o pedreiro pediu metade adiantado"
     who = 'OTHER "Ana: a da obra" (a name they chose)'

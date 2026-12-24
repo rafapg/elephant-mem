@@ -238,16 +238,19 @@ static const char *LIST =
     "   ORDER BY m.Z_PK LIMIT :limit+1)," \
     " page(pk) AS (SELECT pk FROM picked ORDER BY pk LIMIT :limit)"
 
-/* A direct conversation the owner took out or marked personal is nowhere, and
- * another one, with no entry of its own and an id that is not a phone number, is
- * about to enter. It may be the same person under a new id, so the owner says. */
+/* A direct conversation that has no entry of its own is about to enter, and it may
+ * be one the owner took out or marked personal, under a new id: the old one is
+ * nowhere and the new id is not a phone number, or both are here under the same
+ * name. The owner says which. */
 static const char *UNMATCHED =
-    CHOSEN
-    " SELECT json_type(:req,'$.chats') IS NULL"
-    " AND EXISTS(SELECT 1 FROM entries e WHERE e.id NOT LIKE '%@g.us' AND (e.chosen=0 OR e.mark='personal')"
-    "   AND NOT EXISTS(SELECT 1 FROM listed l WHERE l.id=e.id))"
-    " AND EXISTS(SELECT 1 FROM chats c WHERE c.jid LIKE '%@lid' AND NOT EXISTS"
-    "   (SELECT 1 FROM listed l WHERE l.chat=c.pk))";
+    CHOSEN ","
+    " kept(id,name) AS (SELECT e.id,(SELECT s.name FROM listed l JOIN sessions s ON s.pk=l.chat WHERE l.id=e.id)"
+    "   FROM entries e WHERE e.id NOT LIKE '%@g.us' AND (e.chosen=0 OR e.mark='personal')),"
+    " entering(jid,name) AS (SELECT c.jid,c.name FROM chats c WHERE c.grp=0 AND NOT EXISTS"
+    "   (SELECT 1 FROM listed l WHERE l.chat=c.pk))"
+    " SELECT json_type(:req,'$.chats') IS NULL AND EXISTS(SELECT 1 FROM kept k JOIN entering n ON"
+    "   (n.jid LIKE '%@lid' AND NOT EXISTS(SELECT 1 FROM listed l WHERE l.id=k.id))"
+    "   OR (n.name=k.name AND n.name<>'' AND (n.jid LIKE '%@lid' OR k.id LIKE '%@lid')))";
 
 /* `last` and `at` say where the position stands: the ids WhatsApp gave the last
  * three messages before it, which are random and carry nothing, and the newest
@@ -266,7 +269,8 @@ static const char *HEADER =
 
 /* The page, then up to 10 earlier messages of each conversation in it. A direct
  * conversation whose first message by the owner is new to the cursor just
- * entered: its earlier messages were never read, so they come as content. */
+ * entered: its earlier messages were never read, so they come as content, and
+ * with them all of the day before (up to 100), which may be one long question. */
 static const char *MESSAGES =
     CHOSEN ","
     " firsts(chat,pk) AS (SELECT m.ZCHATSESSION,min(m.Z_PK) FROM page JOIN ZWAMESSAGE m ON m.Z_PK=page.pk"
@@ -275,11 +279,13 @@ static const char *MESSAGES =
     "   AND json_extract(:req,'$.after.pk') IS NOT NULL AND json_type(:req,'$.chats') IS NULL"
     "   AND (SELECT min(Z_PK) FROM ZWAMESSAGE WHERE ZCHATSESSION=f.chat AND " WROTE ")"
     "     > json_extract(:req,'$.after.pk')),"
-    " before(pk,chat,n) AS (SELECT m.Z_PK,f.chat,row_number() OVER (PARTITION BY f.chat ORDER BY m.Z_PK DESC)"
+    " before(pk,chat,at,n) AS (SELECT m.Z_PK,f.chat,m.ZMESSAGEDATE,row_number() OVER (PARTITION BY f.chat ORDER BY m.Z_PK DESC)"
     "   FROM firsts f JOIN ZWAMESSAGE m ON m.ZCHATSESSION=f.chat AND m.Z_PK < f.pk"
     "   WHERE m.ZMESSAGETYPE NOT IN (6,10,14,15,59)),"
     " wanted(pk,context) AS (SELECT pk,0 FROM page UNION ALL"
-    "   SELECT pk,chat NOT IN (SELECT chat FROM entered) FROM before WHERE n<=10)"
+    "   SELECT pk,chat NOT IN (SELECT chat FROM entered) FROM before b WHERE n<=10 OR (n<=100"
+    "     AND chat IN (SELECT chat FROM entered) AND at > (SELECT m.ZMESSAGEDATE-86400 FROM firsts f"
+    "       JOIN ZWAMESSAGE m ON m.Z_PK=f.pk WHERE f.chat=b.chat)))"
     " SELECT json_object('chat',c.key,'chat_name',c.name,'group',c.grp,'context',w.context,"
     "  'id',m.ZSTANZAID,'pk',m.Z_PK,'at',CAST(coalesce(m.ZMESSAGEDATE,0)+978307200 AS INTEGER),"
     "  'mine',coalesce(m.ZISFROMME,0),'type',m.ZMESSAGETYPE,'text',m.ZTEXT,"

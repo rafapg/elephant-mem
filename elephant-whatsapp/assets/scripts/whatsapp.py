@@ -15,15 +15,14 @@ Commands (each prints one JSON object, counts and states only, unless said):
                                each has a short id, and no phone number is shown
   mark <id> [--in|--out] [--mark personal|work] | --forget
                                change one conversation of the owner's list
-  next [--cursor <db:pk>] [--since <date>]
-                               read what is new, write one batch; --since goes
-                               along while a restart still has more to deliver
+  next [--cursor <db:pk>]      read what is new, write one batch
   proof --chats <file> --since <date> --until <date>
                                read a closed list over a past period; no cursor
   restart --cursor <db:pk> | --since <date>
                                read again after a replaced database, from a week
                                before the last message read at that cursor
-  check <batch> --bundle <dir> the notes of a batch: tag, quotes, secrets
+  check <batch> --bundle <dir> [--nothing-filed]
+                               the notes of a batch: tag, quotes, secrets
   done <batch>                 the notes are committed: delete the batch
 
 Everything lives in ~/Library/Application Support/elephant-whatsapp, open only
@@ -53,6 +52,7 @@ LABEL = "com.elephant-mem.whatsapp-reader"
 ANSWER_SECONDS = 45          # over the reader's own 20 s limit on a hung open()
 SEEN_DAYS = 60
 RESTART_DAYS = 7             # messages reach the Mac days after their date
+WAIT_HOURS = 48              # how long fewer empty texts than that hold the cursor
 EMPTY_TEXTS = 5              # this many texts and all empty: the text moved elsewhere
 # With no mark from the owner, the model decides the tag note by note.
 UNMARKED = "unmarked"
@@ -123,7 +123,8 @@ _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){3,}")
 _PIX_CODE = re.compile(r"000201\d{2}.{20,600}?6304[0-9A-Fa-f]{4}", re.S)
 _UUID = re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_DIGIT_RUN = re.compile(r"(?<![\w.,/-])\d(?:[ .\-]{0,2}\d){12,59}(?![\w])")
+_DIGIT_RUN = re.compile(r"(?<![\w.,/-])\d(?:[ .\-]{0,2}\d){12,79}(?![\w])")
+_SLIP = re.compile(r"(?<!\d)(?:\d{5}[. ]?\d{5} ?\d{5}[. ]?\d{6} ?\d{5}[. ]?\d{6} ?\d ?\d{14}|(?:\d{11}[ -]?\d ?){3}\d{11}[ -]?\d)(?!\d)")
 # A card written with what goes beside it: the date, the code, more digits.
 _CARD = re.compile(
     r"(?<![\w.,/-])(?:[2-6]\d{3}[\s.\-]{0,2}\d{4}[\s.\-]{0,2}\d{4}[\s.\-]{0,2}\d{1,7}"
@@ -141,17 +142,18 @@ _CPF_SHAPE = re.compile(r"\d{3}\.\d{3}\.\d{3}[- .]?\d{2}|\d{9}-\d{2}")
 _PHONE_END = r"(?!\d|[.,-]\d|/\d{1,4}(?!\d| ?9?\d{4}))"
 _PHONE = re.compile(
     r"\+\d(?:[ ().\-]{0,2}\d){7,14}(?!\d)"
-    rf"|(?<![\d.,-])(?<!\D/)(?:55[ -]?)?\(?0?\d{{2}}\)?[ .-]{{0,2}}9?[ .]?\d{{4}}[ .-]?\d{{4}}{_PHONE_END}"
-    rf"|(?<![\d.,-])(?<!\D/)9[ .]?\d{{4}}[ .-]?\d{{4}}{_PHONE_END}"
+    rf"|(?<![\w.,-])(?<!\D/)(?:55[ -]?)?\(?0?\d{{2}}\)?[ .-]{{0,2}}9?[ .]?\d{{4}}[ .-]?\d{{4}}{_PHONE_END}"
+    rf"|(?<![\w.,-])(?<!\D/)9[ .]?\d{{4}}[ .-]?\d{{4}}{_PHONE_END}"
     r"|(?i:(?<=wa\.me/)|(?<=phone=)|(?<=tel:))\+?\d{8,15}")
-_LANDLINE = re.compile(rf"(?<![\d.,/-])(?!20\d\d-20)[2-5]\d{{3}}-\d{{4}}{_PHONE_END}")
+_LANDLINE = re.compile(rf"(?<![\d.,/-])(?!20\d\d-20)[2-5]\d{{3}}-\d{{4}}{_PHONE_END}(?!\s*(?:reais|mil\b|pessoas|unid))")
 _MENTION = re.compile(r"@\d{6,}")
 _ACCOUNT = re.compile(
     r"(?i)\b(ag(?:[êe]ncia)?|conta(?:[ -]corrente|[ -]poupan[çc]a)?|c/c|c/p|cc|poupan[çc]a|account|iban)"
-    r"((?:[\s:.#nº°-]|n[úu]mero|num|no){0,8})([A-Z]{0,2}\d[\d.\- ]{1,30}[\dxX])(?!\w)")
+    r"((?:[\s:.#nº°-]|n[úu]mero|num|no){0,8})([A-Z]{0,2}\d[\d.\- ]{1,30}[\dxX])(?!\w|\s*(?:reais|mil\b))")
+_ACCOUNT_IS = re.compile(r"(?i)\b((?:ag[êe]ncia|conta)\s+(?:[ée]|eh|is)\s+)(\d[\d.]{2,14}-[\dxX])(?!\w)")
 _BANK = re.compile(
     r"(?i)\b(bradesco|ita[úu]|santander|nubank|inter|caixa|bb|sicoob|sicredi|c6|btg)(\W{1,3})"
-    r"(\d{3,5}\W{1,3}\d[\d.]{2,12}-?[\dxX])(?!\w)")
+    r"(\d{3,5}\W{1,3}(?:\d[\d.]{2,12}-[\dxX]|\d{5,13}))(?!\w)")
 _PASS_WORD = r"(?:senhas?|password|passcode|passphrase|passwd|pwd|credencia(?:l|is))"
 _CODE_WORD = r"(?:c[óo]digos?|codes?|otp|token|2fa|pin|cvv|cvc)"
 # With `:`, `=` or a verb after the word, the rest of the line is the secret.
@@ -161,20 +163,24 @@ _PASS_NEAR = re.compile(rf"(?i)\b({_PASS_WORD}\b)([^\n]{{0,60}})")
 _PASS_AFTER = re.compile(
     rf"(?i)(?<!\S)((?:\d[ -]?){{3,7}}\d|\S{{1,64}})(\s+(?:[ée]|eh|is|era)\s+"
     rf"(?:(?:as?|os?|the|your|my|our|suas?|seus?|minhas?|meus?|tua|teu|nov[ao]|new)\s+){{0,3}}{_PASS_WORD}\b)")
+# "use X as the password".
+_PASS_AS = re.compile(rf"(?i)(?<!\S)(\S{{1,64}})(\s+(?:como|as)\s+(?:(?:a|the|your|sua|nova|new)\s+){{0,2}}{_PASS_WORD}\b)")
 _CODE_NEAR = re.compile(rf"(?i)\b{_CODE_WORD}\b")
 _CODE = re.compile(r"(?<![\w.,/$])(?:[A-Z]-)?\d(?:[ -]?\d){3,7}(?![\w%]|[.,/]\d)")
 _CODE_GIVEN = re.compile(rf"(?i)\b({_CODE_WORD}\b(?:[^\n:=]{{0,25}}?[:=]\s*|\s+(?:(?:[ée]|eh|is)\s+)?))([^\s,;]+)")
 _CARD_CODE = re.compile(r"(?i)\b((?:cvv|cvc|pin)2?\b(?:[^\w\n]{0,3}|[^\d\n]{1,20}))(\d{3,8})(?!\d)")
 _CODE_USE = re.compile(
-    r"(?i)\b((?:use|digite|informe|insira|enter)\s+(?:o\s+|the\s+)?)(\d{4,8}|\d{3}[ -]\d{3})(?![\d%]|[.,]\d|\s*(?:reais|unid))")
+    r"(?i)\b((?:use|digite|informe|insira|enter)\s+(?:o\s+|the\s+)?)(?:(\d{6,8}|\d{3}[ -]\d{3})(?![\d%]|[.,]\d|\s*(?:reais|unid|[kcm]?m\b|[km]?g\b|m?l\b))"
+    r"|(\d{4,5})(?=\s+(?:para|pra|to)\s+(?:entrar|acessar|confirmar|verificar|validar|logar|verify|confirm|log|sign)))")
 _LOGIN = re.compile(r"(?i)\b((?:login|usu[áa]rio|user(?:name)?)\s*[:=]\s*)([^\n]{1,80})")
 # What is not a value, though it has digits.
 _DATED = re.compile(
-    r"(?i)(?:(?:19|20)\d\d-\d{2}(?:-\d{2})?|\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{2}-\d{2}-(?:19|20)\d\d|\d{1,2}(?:h|:)\d{0,2}(?:h|min)?|r?\$.*|\d+(?:[.,]\d+)*%)")
+    r"(?i)(?:(?:19|20)\d\d-\d{2}(?:-\d{2})?|\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{2}-\d{2}-(?:19|20)\d\d|\d{1,2}(?:h|:)\d{0,2}(?:h|min)?|r?\$.*|\d+(?:[.,]\d+)*%"
+    r"|[A-Z]{2}\d{9}[A-Z]{2})")   # the last one is a parcel's tracking number
 _BEFORE_OBJECT = set("de do da dos das no na nos nas em para pra pro of for to in on the o a os as ao à".split())
 # After `senha`, a word that starts a sentence about it instead of being it.
 _PLAIN = set("""não nao que está esta estão tá ta é eh foi era e ou com sem por se já ja só so ainda também quando
-expirou venceu mudou trocou funciona funcionou abre abriu deu errada errado incorreta inválida invalida correta certa
+expira vence muda troca serve fica vale deve chega expirou venceu mudou trocou funciona funcionou abre abriu deu errada errado incorreta inválida invalida correta certa
 nova novo antiga antigo atual forte fraca temporária padrão provisória dele dela deles minha sua aqui aí ai essa essas
 isso qual vai vou pode precisa tem ser hoje amanhã ontem novamente foram são segura única mesma igual
 is are was were has have had will must should can not and or with without when expired changed change changes works
@@ -184,9 +190,16 @@ _NOT_VALUE = set("""qual quais que q essa essas esta este esse isso isto aquela 
 ai ela ele onde problema question só so não nao já""".split())
 _SENT = r"\b(?:mand[ae]r?|envi[ae]r?|pass[ae]r?|diz|fala|dá|qual|quais|cad[êe]|informe|confirma|digita|compartilha|preciso|what|which|send|give|tell|share|need)\b"
 _SECRET_NAME = rf"\b(?:{_PASS_WORD}|{_CODE_WORD}|wi-?fi|login)\b"
-_VALUE_NAME = (rf"(?:{_SECRET_NAME}|\b(?:pix|cpf|rg|cnh|passaporte|chave|cart[ãa]o|dados banc[áa]rios|"
-               r"conta banc[áa]ria|n[úu]mero da conta)\b)")
-_SENT, _SECRET_NAME, _VALUE_NAME = (re.compile("(?i)" + x) for x in (_SENT, _SECRET_NAME, _VALUE_NAME))
+_KEY_NAME = r"\b(?:pix|cpf|rg|cnh|passaporte|chave|cart[ãa]o|dados banc[áa]rios|conta banc[áa]ria|n[úu]mero da conta)\b"
+_SENT, _SECRET_NAME, _KEY_NAME = (re.compile("(?i)" + x) for x in (_SENT, _SECRET_NAME, _KEY_NAME))
+# Somebody saying something, and not a value: a verb, or a sum or a moment.
+_VERB = re.compile(
+    r"(?i)(?:\w{2,}(?:ei|ou|amos|emos|imos|aram|eram|iram|ando|endo|indo)|(?:fi|fui|foi|vou|vai|vamos|t[ôoáa]|est[áa]|estou|[ée]ramos"
+    r"|pago|mando|passo|levo|deixo|chego|fa[çc]o|posso|pode|tenho|tem|sei|preciso|quero|acho|falo|vejo|busco|pego|entrego|ligo"
+    r"|fiz|fez|vi|deu|dei|veio|trouxe|disse|paid|sent|will|did|done|left|going))")
+_MOMENT = re.compile(
+    r"(?i)(?:hoje|amanh[ãa]|ontem|cedo|tarde|noite|manh[ãa]|agora|depois|logo|j[áa]|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo"
+    r"|feira|semana|m[êe]s|reais|mil|today|tomorrow|tonight|later|monday|tuesday|wednesday|thursday|friday)")
 _ANNOUNCED = re.compile(r"(?i)\b(?:segue|seguem|anota|vou mandar|a[íi] vai|here|[ée] ess[ae])\b|:\s*$")
 _THAT_WAS = re.compile(rf"(?i)\b(?:ess[ae]|est[ae]|isso|isto|aquela|this|that)\s+(?:[ée]|eh|is|era|foi)\b[^\n]{{0,20}}\b(?:{_PASS_WORD}|{_CODE_WORD})\b")
 
@@ -213,9 +226,19 @@ def _is_cpf(number):
     return True
 
 
+def _is_talk(text):
+    """A short message that answers with something other than a value."""
+    words = [_core(w) for w in text.split() if _core(w)]
+    if any(_secret_like(w) for w in words):
+        return False
+    said = [w for w in words if _MOMENT.fullmatch(w) or re.fullmatch(r"(?i)r?\$[\d.,]*", w)]
+    return any(_VERB.fullmatch(w) for w in words) or bool(said) and all(
+        w in said or w.lower() in _BEFORE_OBJECT or re.fullmatch(r"\d{1,3}", w) for w in words)
+
+
 def _long_run(m):
     number = _digits(m.group(0))
-    if 44 <= len(number) <= 48:
+    if len(number) >= 44:   # a slip has 44 to 48, and a date may stand beside it
         return "[payment slip]"
     if 13 <= len(number) <= 19 and _luhn(number):
         return "[card]"
@@ -251,7 +274,9 @@ def _pass_tail(m):
         core = _core(word).lower()
         plain = not core or word.startswith("[") or core in _PLAIN or core in _BEFORE_OBJECT or \
             bool(_DATED.fullmatch(core)) or core.endswith("ndo")
-        if _secret_like(word) or not (plain or after or sentence):
+        # A date right after the word is somebody's birthday used as one.
+        dated = _DATED.fullmatch(core) and not any(_core(w) for w in out)
+        if _secret_like(word) or dated or not (plain or after or sentence):
             out.append("[secret]")
         else:
             out.append(word)
@@ -264,6 +289,23 @@ def _pass_tail(m):
 def _pass_after(m):
     return m.group(0) if _core(m.group(1)).lower() in _NOT_VALUE or m.group(1).startswith("[") \
         else "[secret]" + m.group(2)
+
+
+def _pass_as(m):
+    word = _core(m.group(1)).lower()
+    return m.group(0) if not word or word in _NOT_VALUE | _PLAIN | _BEFORE_OBJECT or m.group(1).startswith("[") \
+        else "[secret]" + m.group(2)
+
+
+# An order or a protocol has as many digits as a phone number.
+_NUMBERED = re.compile(
+    r"(?i)\b(?:pedido|protocolo|processo|nota(?: fiscal)?|nfe?|ticket|chamado|ordem|order|contrato|fatura|matr[íi]cula)"
+    r"\W{0,3}(?:n[ºo°.]{0,2}|n[úu]mero|number)?\W{0,3}$")
+
+
+def _phone(m):
+    alone = m.group(0).isdigit() and _NUMBERED.search(m.string[max(0, m.start() - 30):m.start()])
+    return m.group(0) if alone else "[phone]"
 
 
 def _code_given(m):
@@ -290,23 +332,30 @@ def _is_short(text):
 def mask(text, heard=None):
     """`text` with every value the model must not see replaced by its kind.
     `heard` is what the conversation has just said, since a secret often comes
-    alone in the next message: `mention` (a password, a code or a Pix key was
-    named), `card` (a card number was sent) or `answer` (somebody asked for one,
-    and this is somebody else answering: a short message is the value, whole)."""
+    alone in the next message: `mention` (a password or a code was named), `key` (a
+    Pix key, a document, a card), `card` (a card number was sent) or `answer`
+    (somebody asked for a password or a code, and this is somebody else answering:
+    a short message is the value, whole, unless it plainly says something else)."""
     text = plain(text)
     bare = text.strip()
     if heard and bare:
-        if heard == "answer" and _is_short(bare) and weight(bare) == "content":
+        if heard == "answer" and _is_short(bare) and weight(bare) == "content" and not _is_talk(bare):
             return "[secret]"
         if heard == "card" and re.fullmatch(r"[\d\s/.-]{3,12}", bare):
             return "[secret]"
-        if re.fullmatch(r"\d(?:[ .-]?\d){3,}", bare) and not _DATED.fullmatch(bare) or not re.search(r"\s", bare) and (
+        if heard == "key":
+            # Pix keys and documents are long: a short number is a price or a date.
+            if _EMAIL.fullmatch(bare) or re.fullmatch(r"\d(?:[ ./-]?\d){7,}", bare) and not _DATED.fullmatch(bare) or \
+                    re.fullmatch(r"(?=\S*\d)(?=\S*[A-Za-z])[\w.-]{8,}", bare) and not _DATED.fullmatch(bare):
+                return "[secret]"
+        elif re.fullmatch(r"\d(?:[ .-]?\d){3,}", bare) and not _DATED.fullmatch(bare) or not re.search(r"\s", bare) and (
                 _EMAIL.fullmatch(bare) or _secret_like(bare)):
             return "[secret]"
     for rx in _KEYS:
         text = rx.sub("[secret]", text)
     text = _PIX_CODE.sub("[Pix key]", text)
     text = _UUID.sub("[Pix key]", text)
+    text = _SLIP.sub("[payment slip]", text)
     text = _DIGIT_RUN.sub(_long_run, text)
     text = _CARD.sub(_card, text)
     text = _CARD_TAIL.sub(lambda m: m.group(1) + _CARD_SIDE.sub("[code]", m.group(2)), text)
@@ -315,13 +364,14 @@ def mask(text, heard=None):
     text = _DOCUMENT.sub(lambda m: f"{m.group(1)}{m.group(2)}[document]", text)
     text = _CPF.sub(_cpf, text)
     text = _PASS_AFTER.sub(_pass_after, text)
+    text = _PASS_AS.sub(_pass_as, text)
     text = _PASS_GIVEN.sub(lambda m: f"{m.group(1).rstrip()} [secret]", text)
     text = _PASS_NEAR.sub(_pass_tail, text)
     text = _LOGIN.sub(lambda m: m.group(1) + " ".join(
         "[secret]" if _secret_like(w) else w for w in m.group(2).split(" ")), text)
     text = _CARD_CODE.sub(r"\1[code]", text)
     text = _CODE_GIVEN.sub(_code_given, text)
-    text = _CODE_USE.sub(r"\1[code]", text)
+    text = _CODE_USE.sub(lambda m: m.group(1) + "[code]", text)
     near = [(m.start() - 60, m.end() + 60) for m in _CODE_NEAR.finditer(text)]
     if near:
         at = iter(near)
@@ -340,11 +390,12 @@ def mask(text, heard=None):
                       else m.group(1) + "[secret]", text)
         text = " ".join("[secret]" if _secret_like(w) else w for w in text.split(" "))
     text = _ACCOUNT.sub(lambda m: f"{m.group(1)}{m.group(2)}[bank account]", text)
+    text = _ACCOUNT_IS.sub(r"\1[bank account]", text)
     text = _BANK.sub(r"\1\2[bank account]", text)
     if re.search(r"(?i)\b(?:pix|chave)\b", text):
         text = _EMAIL.sub("[Pix key]", text)
     text = _MENTION.sub("@[contact]", text)
-    text = _PHONE.sub("[phone]", text)
+    text = _PHONE.sub(_phone, text)
     text = _LANDLINE.sub("[phone]", text)
     return _LONG.sub(_long, text)
 
@@ -388,6 +439,8 @@ def note_values(text):
     for kind, rx in _NOTE_VALUES:
         for m in rx.finditer(text):
             value = m.groupdict().get("v") or m.group(0)
+            if rx is _PHONE and _phone(m) != "[phone]":
+                continue
             if _DATED.fullmatch(value) or re.fullmatch(r"(?:19|20)\d\d", value) or \
                     (kind == "a secret" and (_core(value).lower() in _PLAIN | _BEFORE_OBJECT or value.startswith("["))):
                 continue
@@ -465,24 +518,27 @@ def _name(value):
 
 def _masked(items):
     """Each message of one conversation masked, with what the others said of it."""
-    out, asker, left, card = [], None, 0, 0
+    out, asker, secret, key, card = [], None, 0, 0, 0
     for row, author, text in items:
-        heard = "answer" if left > 0 and asker is not None and asker != author else \
-            "card" if card > 0 else "mention" if left > 0 else None
+        heard = "answer" if secret > 0 and asker is not None and asker != author else \
+            "card" if card > 0 else "mention" if secret > 0 else "key" if key > 0 else None
         hidden = mask(text, heard)
         if heard == "answer" and hidden == "[secret]" and re.search(r"\d", text):
             asker = None   # it was given: the next short message is talk again
-        left, card = left - 1, card - 1
-        if _VALUE_NAME.search(text):
-            left = 5
-            if _SECRET_NAME.search(text) and ("?" in text or _ANNOUNCED.search(text)) or _SENT.search(text):
+        secret, key, card = secret - 1, key - 1, card - 1
+        if _KEY_NAME.search(text):
+            key = 5
+        if _SECRET_NAME.search(text):
+            secret = 5
+            if "?" in text or _ANNOUNCED.search(text) or _SENT.search(text):
                 # Whoever announces a value sends it; whoever asks does not.
                 asker = "" if _ANNOUNCED.search(text) else author
         if "[card]" in hidden or any(_card(m) == "[card]" for m in _CARD.finditer(plain(text))):
             card = 5
         if _THAT_WAS.search(text):   # "that was the password": it came before
             for i in range(len(out) - 1, max(len(out) - 3, -1), -1):
-                if items[i][1] == author and _is_short(items[i][2]) and weight(items[i][2]) == "content":
+                said = items[i][2]
+                if items[i][1] == author and _is_short(said) and weight(said) == "content" and not _is_talk(said):
                     out[i] = "[secret]"
         out.append(hidden)
     return out
@@ -619,20 +675,31 @@ class BadList(Exception):
 
 def the_list(checked=True):
     """The owner's list by id. An entry that says something else than the words
-    this script knows stops the reading: guessed, a typo would drop a mark."""
+    this script knows stops the reading: guessed, a typo would drop a mark or let
+    in a conversation the owner took out."""
     chats = read_json(home() / "conversations.json", {})
     chats = chats.get("chats", []) if isinstance(chats, dict) else []
-    listed = {c["id"]: c for c in chats if isinstance(c, dict) and c.get("id")}
-    if checked:
-        check_entries(listed.values())
-    return listed
+    if checked and isinstance(chats, list):
+        check_entries(chats)
+    return {c["id"]: c for c in chats if isinstance(c, dict) and c.get("id")} if isinstance(chats, list) else {}
+
+
+_ID = re.compile(r"[\w.+-]+@(?:g\.us|s\.whatsapp\.net|lid)")
 
 
 def check_entries(entries):
+    ids = set()
     for n, c in enumerate(entries, 1):
+        if not isinstance(c, dict) or not _ID.fullmatch(str(c.get("id"))):
+            raise BadList(f"entry {n}: the id is not one of a conversation")
+        if c["id"] in ids:
+            raise BadList(f"entry {n}: the same conversation is there twice")
+        ids.add(c["id"])
+        if set(c) - {"id", "in", "mark", "pk", "db"}:
+            raise BadList(f"entry {n}: a field that is not id, in or mark")
         if c.get("mark") not in (None, *MARKS):
             raise BadList(f"entry {n}: the mark is personal or work")
-        if c.get("in") not in (None, True, False) or isinstance(c.get("in"), int) and not isinstance(c.get("in"), bool):
+        if "in" in c and not isinstance(c["in"], bool):
             raise BadList(f"entry {n}: `in` is true or false")
 
 
@@ -650,20 +717,31 @@ def place(cursor):
     return read_json(home() / "places.json", {}).get(cursor) or {}
 
 
-def already_read(head, cursor, since):
+def line_of(cursor):
+    """The readings a cursor stands on, as [[reading, up to where], …]. A restart
+    begins a new reading, since positions start over in another database."""
+    if not cursor:
+        return None
+    base, pk = split_cursor(cursor)
+    line = place(cursor).get("line") or [[base, pk]]
+    return [*line[:-1], [line[-1][0], pk]]
+
+
+def already_read(line):
     """The messages an earlier batch delivered. `seen` keeps with each one the
-    cursor its batch ended on, so one whose commit was undone is new again."""
-    base, upto = cursor or (head["db"], float("inf"))
+    reading it came in and where its batch ended. What lies past the cursor had
+    its commit undone, a page of a restart included, and is new again."""
+    seen = {i: x for i, x in read_json(home() / "seen.json", {}).items() if isinstance(x, list)}
+    if line is None:   # a restart that names no cursor: nothing tells them apart
+        return list(seen)
+    upto = dict(map(tuple, line))
+    return [i for i, (_, reading, reached) in seen.items() if reached <= upto.get(reading, -1)]
 
-    def was(entry):
-        _, db, reached = entry
-        # Another database: this one replaced it, and the message came again.
-        return db != head["db"] or base == db and (since or reached <= upto)
-    return [i for i, entry in read_json(home() / "seen.json", {}).items() if isinstance(entry, list) and was(entry)]
 
-
-def deliver(head, rows, listed, cursor=None, since=False, proof=False, **more):
-    """Clean the answer, write the batch and its sidecar, say the counts."""
+def deliver(head, rows, listed, cursor=None, line=None, since=None, proof=False, **more):
+    """Clean the answer, write the batch and its sidecar, say the counts. `started`
+    is the day a restart reads from, and begins a new reading."""
+    started = more.get("started")
     if head["state"] not in ("ok", "empty"):
         say(state=head["state"], detail=head.get("detail"))
         return 1
@@ -674,21 +752,29 @@ def deliver(head, rows, listed, cursor=None, since=False, proof=False, **more):
         if len(texts) >= EMPTY_TEXTS:
             say(state="no-text", detail=f"{len(texts)} messages, all of them empty")
             return 1
-        if cursor and not any(body(r) for r in new):
-            # Too few to tell: they wait for the next message that has text.
-            say(state="empty", cursor=f"{cursor[0]}:{cursor[1]}", more=False, batch=None, file=None,
+        recent = max(r["at"] for r in texts) > time.time() - WAIT_HOURS * 3600
+        if cursor and recent and not any(body(r) for r in new):
+            # Too few to tell: they wait for the next message that has text, not for ever.
+            say(state="empty", cursor=cursor, more=False, batch=None, file=None,
                 conversations=0, messages=0, waiting=len(texts), reader_current=is_current())
             return 0
     batch = secrets.token_hex(3)
-    text, side = clean(rows, listed, () if proof else already_read(head, cursor, since), batch)
+    text, side = clean(rows, listed, () if proof else already_read(line), batch)
     at = None if proof else f"{head['db']}:{head['pk']}"
     if proof:
         side["proof"] = True
     else:
-        side.update(db=head["db"], reached=head["pk"])
+        # The first cursor of all stands on a reading named by its database.
+        line = [*(line or [[head["db"], 0]])]
+        if started:
+            line.append([batch, 0])
+        line[-1] = [line[-1][0], head["pk"]]
+        side.update(reading=line[-1][0], reached=head["pk"])
         places = read_json(home() / "places.json", {})
         places.pop(at, None)
-        places[at] = {"at": head.get("at"), "last": head.get("last") or []}
+        places[at] = {"at": head.get("at"), "last": head.get("last") or [], "line": line,
+                      # A restart still has pages to give: they keep its date.
+                      **({"since": since} if since and head.get("more") else {})}
         write_private(home() / "places.json", json.dumps(dict(list(places.items())[-500:])))
     path = None
     if text:
@@ -823,6 +909,15 @@ def alias(jid):
     return "c" + hashlib.sha256(jid.encode()).hexdigest()[:8]
 
 
+def same_row(listed, found, ids=()):
+    """The entry of a conversation that has another id now, by its row in the
+    database, as the reader finds it. `ids` are those that still exist."""
+    if found.get("pk") is None:
+        return None
+    return next((c for c in listed.values() if c["id"] not in ids and c["id"] != found["id"]
+                 and (c.get("pk"), c.get("db")) == (found["pk"], found.get("db"))), None)
+
+
 def cmd_chats(_):
     head, rows = ask(kind="list")
     if head["state"] != "ok":
@@ -831,13 +926,16 @@ def cmd_chats(_):
     listed, shown = the_list(checked=False), []
     write_private(home() / "chats.json", json.dumps(
         {alias(r["id"]): {"id": r["id"], "pk": r.get("pk"), "db": r.get("db")} for r in rows}))
+    ids = {r["id"] for r in rows}
+    followed = set()
     for r in rows:
-        entry = listed.get(r["id"], {})
+        entry = listed.get(r["id"]) or same_row(listed, r, ids) or {}
+        followed.add(entry.get("id"))
         shown.append({"id": alias(r["id"]), "name": _name(r.get("name")) or "(no saved name)",
                       **{k: r[k] for k in ("group", "messages_30d", "mine_30d", "replied")},
                       "in": entry.get("in", not r["group"] and bool(r["replied"])), "mark": entry.get("mark")})
     shown.sort(key=lambda r: (-r["mine_30d"], -r["messages_30d"]))
-    gone = [alias(i) for i in listed if i not in {r["id"] for r in rows}]
+    gone = [alias(i) for i in listed if i not in ids | followed]
     print(json.dumps({"state": "ok", "chats": shown, "listed_but_not_found": gone}, ensure_ascii=False, indent=1))
     return 0
 
@@ -851,6 +949,9 @@ def cmd_mark(a):
     found = known.get(a.id) or next((c for c in known.values() if c["id"] == a.id), None)
     if not found:
         return fail("no such conversation: run `chats` and use an id it shows")
+    old = same_row(listed, found) if found["id"] not in listed else None
+    if old:   # the entry moves to the id the conversation has now, marks and all
+        listed[found["id"]] = {**listed.pop(old["id"]), "id": found["id"]}
     if a.forget:
         listed.pop(found["id"], None)
     else:
@@ -868,14 +969,15 @@ def cmd_mark(a):
 
 
 def cmd_next(a):
-    listed, request, cursor = the_list(), {"kind": "messages", "limit": a.limit}, None
+    listed, request, since = the_list(), {"kind": "messages", "limit": a.limit}, None
     if a.cursor:
-        cursor = split_cursor(a.cursor)
-        request["after"] = {"db": cursor[0], "pk": cursor[1], "last": place(a.cursor).get("last") or []}
-    if a.since:
-        request["since"] = day(a.since)
+        base, pk = split_cursor(a.cursor)
+        request["after"] = {"db": base, "pk": pk, "last": place(a.cursor).get("last") or []}
+        since = place(a.cursor).get("since")
+    if since:
+        request["since"] = since
     head, rows = ask(**request)
-    return deliver(head, rows, listed, cursor, since=bool(a.since))
+    return deliver(head, rows, listed, a.cursor, line_of(a.cursor), since)
 
 
 def cmd_proof(a):
@@ -893,7 +995,7 @@ def cmd_proof(a):
 
 def cmd_restart(a):
     listed = the_list()
-    cursor = split_cursor(a.cursor) if a.cursor else None
+    line = line_of(a.cursor)
     if a.since:
         since = day(a.since)
     else:
@@ -902,7 +1004,7 @@ def cmd_restart(a):
             return fail("no date is kept for that cursor: give --since, a week before the last run that worked")
         since = day(datetime.fromtimestamp(at - RESTART_DAYS * 86400).strftime("%Y-%m-%d"))
     head, rows = ask(kind="messages", since=since, limit=a.limit)
-    return deliver(head, rows, listed, cursor, since=False, started=f"{datetime.fromtimestamp(since):%Y-%m-%d}")
+    return deliver(head, rows, listed, None, line, since, started=f"{datetime.fromtimestamp(since):%Y-%m-%d}")
 
 
 def side_of(batch):
@@ -972,11 +1074,12 @@ def cmd_check(a):
     """What the notes of a batch must hold, read off the files not committed yet:
     a note that comes from a conversation marked personal has the tag, by whatever
     path it comes; none copies a message, none carries a value; and there are
-    notes, since finding none says the check looked in the wrong place."""
+    notes, since finding none says the check looked in the wrong place, unless the
+    run says that no candidate deserved one."""
     side = read_json(side_of(a.batch), None)
     if side is None:
         return fail("no such batch")
-    bundle = Path(a.bundle)
+    bundle = Path(a.bundle).resolve()
     root = bundle / "knowledge"
     if not root.is_dir():
         return fail(f"no memory there: {root} is not a folder")
@@ -999,15 +1102,44 @@ def cmd_check(a):
     def links(rel, kind):
         return {x + ".md" for x in re.findall(rf"(?<![\w-])({kind}/[\w./-]+?)\.md", files[rel][0])}
 
+    def front(rel, key):
+        block = re.match(r"---\n(.*?)\n---", text_of(rel), re.S)
+        return re.findall(rf"(?m)^{key}:[ \t]*[\"']?([^\"'\n#]*)", block.group(1)) if block else []
+
+    def text_of(rel):
+        if rel in files:
+            return files[rel][0]
+        path = root / rel
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+    def derived(rel):
+        """The notes this one was made from. A loop is made of what it points at;
+        a fact points at others for company too, and only says so in one field."""
+        text = text_of(rel)
+        if rel.startswith("facts/"):
+            text = " ".join(re.findall(r"(?m)^[ \t]+derived-from:(.*(?:\n[ \t]+-.*)*)", text))
+        return {x + ".md" for x in re.findall(r"(?<![\w-])((?:facts|tracking)/[\w./-]+?)\.md", text)}
+
     def origin(rel, walked=()):
         """The batch's slugs a note comes from: those it names, or when it names
-        no source at all, those of the notes it was made from."""
+        no source at all, those of the notes it links."""
         if rel not in files or rel in walked:
             return set()
         named = {s for s in side["sources"] if re.search(re.escape(s) + r"(?!\d)", files[rel][0] + "\n" + Path(rel).stem)}
         if named or links(rel, "sources"):
             return named
         return set().union(*(origin(x, (*walked, rel)) for x in links(rel, "facts") | links(rel, "tracking")))
+
+    def private(rel, walked=()):
+        """Whether it comes from a personal conversation, of this batch or of one
+        filed long ago."""
+        if rel in walked:
+            return False
+        if rel in files and origin(rel) & personal:
+            return True
+        records = re.findall(r"(?<![\w-])(sources/[\w./-]*whatsapp-[0-9a-f]{6}-c\d+)\.md", text_of(rel))
+        return any(tagged(text_of(x + ".md")) for x in records) or any(
+            private(x, (*walked, rel)) for x in derived(rel))
 
     def sourced(rel, walked=()):
         return rel not in files or bool(links(rel, "sources")) or rel.startswith("sources/") or any(
@@ -1020,19 +1152,33 @@ def cmd_check(a):
     ours = {rel: slugs for rel, slugs in notes.items() if slugs}
     people = {x for rel in ours for x in links(rel, "entities") if x in files}
     problems = []
-    if side["sources"] and not ours:
+    if a.nothing_filed and ours:
+        problems.append({"file": sorted(ours)[0], "problem": "said nothing was filed, and this comes from the batch"})
+    elif side["sources"] and not ours and not a.nothing_filed:
         problems.append({"file": None, "problem": "no uncommitted note of this batch was found"})
-    for rel in sorted(rel for rel in notes if rel not in ours and files[rel][2] and not sourced(rel)):
-        problems.append({"file": rel, "problem": "a new note that names no source"})
-    for rel in sorted({*ours, *people}):
-        if rel in ours and ours[rel] & personal and not tagged(files[rel][0]):
+    # Another source's note may be in the tree too, so this one only says.
+    unsourced = sorted(rel for rel in notes if rel not in ours and files[rel][2] and not sourced(rel))
+    for rel in sorted({*notes, *people}):
+        if rel in notes and not tagged(files[rel][0]) and private(rel):
             problems.append({"file": rel, "problem": "personal tag missing"})
+        if rel not in ours and rel not in people:
+            continue
+        # The trunk takes a source whose channel is Claude Code for the owner's word.
+        records = {rel} if rel.startswith("sources/") else links(rel, "sources") & set(files)
+        for record in sorted(records):
+            channels = front(record, "channel")
+            slugged = record in ours
+            if slugged and [c.strip() for c in channels] != ["whatsapp"]:
+                problems.append({"file": record, "problem": "the channel of a WhatsApp source is whatsapp"})
+            elif not slugged and any(c.strip().lower().startswith("claude-code") for c in channels):
+                problems.append({"file": rel, "problem": "names a new source said to be the owner's own words"})
         added = files[rel][1]
         flat = f" {' '.join(_words(added))} "
         if any(f" {q} " in flat for q in quotes):
             problems.append({"file": rel, "problem": "quotes a message"})
         problems += [{"file": rel, "problem": f"holds {kind}"} for kind in note_values(added)]
-    say(notes=len(ours), problems=problems)
+    problems = [p for n, p in enumerate(problems) if p not in problems[:n]]
+    say(notes=len(ours), problems=problems, unsourced=unsourced)
     return 1 if problems else 0
 
 
@@ -1044,7 +1190,7 @@ def cmd_done(a):
         now = int(time.time())
         seen = {k: v for k, v in read_json(home() / "seen.json", {}).items()
                 if isinstance(v, list) and now - v[0] < SEEN_DAYS * 86400}
-        seen.update({i: [now, side.get("db"), side.get("reached", 0)] for i in side["ids"]})
+        seen.update({i: [now, side.get("reading"), side.get("reached", 0)] for i in side["ids"]})
         write_private(home() / "seen.json", json.dumps(seen))
     side_of(a.batch).with_suffix(".md").unlink(missing_ok=True)
     side_of(a.batch).unlink(missing_ok=True)
@@ -1065,7 +1211,6 @@ def main(argv=None):
     m.add_argument("--forget", action="store_true", help="drop the entry of a conversation that no longer exists")
     n = sub.add_parser("next")
     n.add_argument("--cursor")
-    n.add_argument("--since")
     n.add_argument("--limit", type=int, default=400)
     f = sub.add_parser("proof")
     for flag in ("--chats", "--since", "--until"):
@@ -1077,6 +1222,7 @@ def main(argv=None):
     c = sub.add_parser("check")
     c.add_argument("batch")
     c.add_argument("--bundle", required=True)
+    c.add_argument("--nothing-filed", action="store_true", help="no candidate of this batch deserved a note")
     d = sub.add_parser("done")
     d.add_argument("batch")
     d.add_argument("--proof", action="store_true", help="a proof's batch: forget it was read")

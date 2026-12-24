@@ -54,11 +54,12 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
 3. **Extract.** Hand the batch's path and the owner's name to the agent
    `elephant-whatsapp:whatsapp-extractor`. Do not read the batch in this thread. If that
    agent is not available, stop here and hold the cursor: an agent with more tools is
-   not a substitute. When it returns no candidate, there is nothing to file or check: go
-   to step 6.
+   not a substitute. When it returns no candidate, there is nothing to file: go to step 5 with
+   `--nothing-filed`.
 4. **File the notes.** One source record per conversation that yielded something, its
    file name ending in the slug the batch gave it (`<date>-whatsapp-<batch>-c<n>.md`),
-   `channel: whatsapp`, with the conversation's name and dates and no quote. Every fact
+   `channel: whatsapp` and never another (the trunk reads `claude-code` as the owner's
+   own words), with the conversation's name and dates and no quote. Every fact
    and loop links to it. **The `personal` tag goes on the source record and on every
    note of a conversation marked personal, and on any candidate returned with
    `personal: yes`.** Merging into an existing note adds the tag and never removes it.
@@ -79,8 +80,11 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
    person's entity page, which has no tag to hold it.
 5. **Check, before the commit.** `<script> check <batch> --bundle <bundle>` reads what is
    not committed yet and must answer with no problem. Fix what it names (a missing tag, a
-   quote, a number, a note with no source) and run it again. Do not commit while it lists
-   any. A value it names wrongly is said another way, not dropped with the fact.
+   quote, a number) and run it again. Do not commit while it lists any. A value it names
+   wrongly is said another way, not dropped with the fact. A note of this batch that it
+   lists in `unsourced` gets its source; one of another source is not yours to change.
+   When none of the candidates deserved a note, add `--nothing-filed`: the batch was read,
+   and the cursor advances as usual.
 6. **Advance, commit, finish.** `state.py advance-live whatsapp "<cursor>" --type commit`
    with the cursor `next` printed, in the same commit as the notes. After the commit
    lands, and only then, `<script> done <batch>`. If the commit fails, leave
@@ -123,14 +127,15 @@ reads from a week before the last message read at that cursor, because messages 
 Mac days late, and what an earlier batch had comes back only as context. `started`
 is the day it reads from. With no date kept for that cursor it asks for `--since <date>`: give a day
 well before the last run that worked. File it as a normal batch, with its cursor. While
-it says `more: true`, continue with `next --cursor "<cursor>" --since <started>`.
+it says `more: true`, go on with `next --cursor "<cursor>"`, in this run or in the next
+ones: the cursor remembers the date until the restart is over.
 
 ## After `no-list`
 
 `detail` says why. `conversations`: the list is missing or broken. `entry N: …`: it holds a
 word nobody knows, and `mark` on that conversation repairs it. `unmatched`: a direct
-conversation the owner took out or marked personal is no longer in WhatsApp, and another
-one with no entry, whose id is not a phone number, would enter. It may be the same person
-under a new id. The owner looks at `chats`, where `listed_but_not_found` names the old
-entry, marks the new conversation if it is the same person, and runs
+conversation with no entry is about to enter, and it may be one the owner took out or
+marked personal, under a new id: that one is no longer in WhatsApp, or both are there with
+the same name. The owner looks at `chats` and marks the new one (`--out`, `--in`, or
+`--mark`). If `listed_but_not_found` names an entry that is really gone, they run
 `<script> mark <old id> --forget`. Nothing is lost meanwhile: the cursor waits.
