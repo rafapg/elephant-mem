@@ -17,6 +17,11 @@
       "name": "elephant-trunk",
       "source": "./elephant-trunk",
       "description": "From a loose topic to dispatched work for an elephant-mem bundle — studies the topic with your memory, converges with you, and dispatches it to Claude Code sessions the way your own tagged facts say you work."
+    },
+    {
+      "name": "elephant-whatsapp",
+      "source": "./elephant-whatsapp",
+      "description": "WhatsApp as a source of an elephant-mem bundle, on a Mac with WhatsApp Desktop — reads only the conversations you chose from the local database, masks secrets and phone numbers in code, and hands the rest to catch-up."
     }
   ]
 }

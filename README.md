@@ -8,6 +8,7 @@
 ![elephant-mem](https://img.shields.io/badge/elephant--mem-v1.0.0--rc.4-black?style=flat-square)
 ![elephant-wiki](https://img.shields.io/badge/elephant--wiki-v0.1.0--beta.4-black?style=flat-square)
 ![elephant-trunk](https://img.shields.io/badge/elephant--trunk-v0.1.0--beta.3-black?style=flat-square)
+![elephant-whatsapp](https://img.shields.io/badge/elephant--whatsapp-v0.1.0--beta.1-black?style=flat-square)
 ![claude code](https://img.shields.io/badge/claude--code-plugin-black?style=flat-square)
 ![ci](https://img.shields.io/github/actions/workflow/status/rafapg/elephant-mem/ci.yml?branch=main&style=flat-square&label=ci)
 
@@ -209,25 +210,47 @@ latest version` and name a version older than the badge above. Nothing is
 broken and nothing is lagging on the publishing side — your clone is just
 behind.
 
-### three plugins, three version cycles
+### four plugins, four version cycles
 
-This marketplace ships **three** plugins: `elephant-mem` (the memory),
-`elephant-wiki` (an optional [static wiki](elephant-wiki/) over your bundle) and
+This marketplace ships **four** plugins: `elephant-mem` (the memory),
+`elephant-wiki` (an optional [static wiki](elephant-wiki/) over your bundle),
 `elephant-trunk` (an optional [skill](elephant-trunk/) that takes a loose topic to
-dispatched work, reading every *how* from your own tagged facts). They are
+dispatched work, reading every *how* from your own tagged facts) and
+`elephant-whatsapp` (an optional [source](#elephant-whatsapp) that reads WhatsApp
+Desktop on a Mac). They are
 installed separately and **versioned independently**: the wiki changes far less
 often than the memory, and the trunk started its own count at 0.1.0-beta.1, so
 the numbers in the badges above drift apart on purpose.
-A lower `elephant-wiki` or `elephant-trunk` version does not mean it is out of
+A lower version of any of the other three does not mean it is out of
 date.
 
 Each plugin carries its own changelog and its own git-tag namespace:
 [`elephant-mem`](CHANGELOG.md) under `v0.1.0-beta.N`,
-[`elephant-wiki`](elephant-wiki/CHANGELOG.md) under `wiki-v0.1.0-beta.N`, and
-[`elephant-trunk`](elephant-trunk/CHANGELOG.md) under `trunk-v0.1.0-beta.N`. Up to
+[`elephant-wiki`](elephant-wiki/CHANGELOG.md) under `wiki-v0.1.0-beta.N`,
+[`elephant-trunk`](elephant-trunk/CHANGELOG.md) under `trunk-v0.1.0-beta.N`, and
+[`elephant-whatsapp`](elephant-whatsapp/CHANGELOG.md) under `whatsapp-v0.1.0-beta.N`. Up to
 wiki 0.1.0-beta.2 a wiki bump was written into the `elephant-mem` release that
 shipped it instead; that history stayed where it is, and the wiki's own file
 links back to it.
+
+### elephant-whatsapp
+
+Reads WhatsApp as one more source of `catch-up`. It works only on a Mac with
+WhatsApp Desktop, reads its local database, and never talks to the WhatsApp service.
+
+- **What enters**: direct conversations you have answered, and the groups you choose.
+  A message from any other conversation never leaves the database.
+- **What the model does not see**: passwords, codes, API keys, CPF, card, bank and Pix
+  data and phone numbers are masked in code first. The masks are patterns, so a secret
+  written in an unexpected way can pass.
+- **What stays behind**: the batch is deleted once its notes are committed. What the
+  model read remains in Claude Code's own session transcripts under `~/.claude`.
+- **The permission**: macOS guards other apps' data. A small program, compiled on your
+  Mac from [one C file](elephant-whatsapp/assets/reader/reader.c), is the only thing you
+  give Full Disk Access to. Claude Code never needs it.
+
+`/elephant-whatsapp:source` sets it up with you: the reader, the permission, the
+groups, and which conversations are personal.
 
 ### elephant-trunk
 
@@ -307,9 +330,9 @@ name: a fixed offset such as `-03:00` follows no daylight saving.
 `trunk.py hours` prints whether they are open now, when they close and when they
 open next.
 
-`elephant-update` updates **every installed plugin of the family**, the wiki
-and the trunk included, so neither of them needs a command of its own. The plan
-it shows before asking has a line for each of the three, and a release that
+`elephant-update` updates **every installed plugin of the family**, the wiki,
+the trunk and the WhatsApp source included, so none of them needs a command of its
+own. The plan it shows before asking has a line for each of the four, and a release that
 moves only the trunk shows as `elephant-trunk: <installed> → <new>` even though
 nothing is copied into your bundle for it. A plugin you never installed is shown
 as not installed and is never installed for you. What is `elephant-mem`-only is
@@ -331,6 +354,8 @@ rather than running it.
   reachable from a terminal.
 - [elephant-trunk](elephant-trunk/CHANGELOG.md) — the trunk plugin's own
   changelog; its `trunk.tag` key is in [configuration](docs/configuration.md#trunk).
+- [elephant-whatsapp](elephant-whatsapp/CHANGELOG.md) — the WhatsApp source's own
+  changelog.
 - [changelog](CHANGELOG.md).
 
 ## license

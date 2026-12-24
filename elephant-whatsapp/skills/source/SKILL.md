@@ -67,6 +67,10 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
 7. **More.** With `more: true`, repeat from 1, at most three times a run. The rest waits
    for the next one.
 
+`reader_current: false` means the plugin was updated and the reader was not rebuilt. It
+keeps working: file `whatsapp-reader-outdated` in the backlog and go on. Never run
+`install` unattended, since a rebuild can cost the permission.
+
 The log line carries counts and states, never a name or a text.
 
 ## Setting it up, with the owner

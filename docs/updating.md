@@ -33,12 +33,12 @@ It is the whole path in one run, in this order:
    (`claude plugin marketplace update elephant-mem`).
 3. Reads the installed and published versions **off that refreshed clone** and
    prints the version delta and the file-level plan. The delta has a line for
-   `elephant-mem`, `elephant-wiki` and `elephant-trunk`, and one more line
+   `elephant-mem`, `elephant-wiki`, `elephant-trunk` and `elephant-whatsapp`, and one more line
    naming every installed plugin that moves. A trunk-only release shows there
    even though it copies nothing into the bundle.
 4. Asks once. Declining installs and copies nothing.
 5. Runs `claude plugin update <plugin>@elephant-mem -y` for each installed plugin
-   of the family, `elephant-trunk` included. A plugin that is not installed is
+   of the family, `elephant-trunk` and `elephant-whatsapp` included. A plugin that is not installed is
    never installed by the run.
 6. Re-reads Claude Code's registry for the directories the install just wrote.
 7. Copies the published files into the bundle.
@@ -152,6 +152,9 @@ directory the run resolved:
 - `elephant-trunk` is not in the table: its script runs from the plugin and is
   never copied into the bundle, so there is no stale copy for a preflight to find.
   The run still updates the plugin itself (step 5), and the plan names its move.
+  `elephant-whatsapp` is the same. Its compiled reader lives outside the plugin and the
+  run never rebuilds it, since a rebuild can cost a macOS permission: its own `install`
+  does that, with the owner there.
 - `elephant-wiki` not being installed is not could-not-verify. With no plugin
   publishing them, wiki files in the bundle are files no plugin ships: ignored.
 - Files the bundle holds that **neither** plugin ships are never drift and are

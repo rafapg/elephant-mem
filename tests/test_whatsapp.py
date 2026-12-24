@@ -270,6 +270,12 @@ def shape():
            all(f"`{state}`" in skill for state in wa.STATES | {"no-answer"}))
     front = skill.split("---")[1]
     record("the skill's description fits its limit", len(" ".join(front.split("description: >")[1].split())) <= 1024)
+    version = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    record("the CHANGELOG and the README badge carry plugin.json's version",
+           f"## [{version}]" in (plugin / "CHANGELOG.md").read_text(encoding="utf-8")
+           and f"elephant--whatsapp-v{version.replace('-', '--')}-black" in (REPO / "README.md").read_text(encoding="utf-8"))
+    market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    record("the marketplace lists it", any(x["source"] == "./elephant-whatsapp" for x in market["plugins"]))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     record("CI runs both suites", "test_whatsapp.py" in ci and "test_whatsapp_reader.py" in ci)
 

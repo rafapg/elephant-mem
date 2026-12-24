@@ -389,7 +389,7 @@ def deliver(head, rows, listed, **more):
         write_private(folder("batches") / f"{batch}.json", json.dumps(side))
     say(state=head["state"], cursor=cursor, more=head.get("more", False),
         batch=batch if side["ids"] else None, file=str(path) if path else None,
-        conversations=len(side["sources"]), messages=side["messages"], **more)
+        conversations=len(side["sources"]), messages=side["messages"], reader_current=is_current(), **more)
     return 0
 
 
