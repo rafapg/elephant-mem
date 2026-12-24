@@ -54,9 +54,10 @@ Tested on macOS 26.7.3; the record is `step-zero.md`, beside this file. A proces
 started by launchd was denied Full Disk Access and could not open the database. The
 same program started from Claude Code made macOS ask, on behalf of Claude Code as a
 whole, for the narrower permission over other apps' data. In both cases the program
-was left waiting instead of getting an error. The reader needs Full Disk Access at
-most. Whether the narrower permission is enough under launchd, and whether Full Disk
-Access is, are the first things checked once the reader exists.
+was left waiting instead of getting an error. The
+installed reader, started by launchd, could read with the narrower permission, but macOS
+asked again on the next run, so the routine needs Full Disk Access. Whether that is
+enough is still to be checked, by a run in which macOS asks nothing.
 
 ## The proof
 

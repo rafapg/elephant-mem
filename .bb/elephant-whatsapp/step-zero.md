@@ -20,10 +20,24 @@ row counts only. It never got past `open()`, so no message was read.
 - An earlier study read the database from a Claude terminal with no prompt. This
   test did not reproduce that.
 
+## The installed reader, same day
+
+Started by launchd twice, 17 seconds apart, it read the database both times. Full Disk
+Access was not in force. macOS opened a prompt for `kTCCServiceSystemPolicyAppData` on
+each run, and each was allowed by hand in about 2.5 seconds (`authValue=2`,
+`authReason=2`).
+
+- **The narrower permission opens the database, but it did not outlast the run.** The
+  second run asked again. An unattended routine cannot depend on it, so the reader needs
+  Full Disk Access.
+- **`ok` from the reader does not prove Full Disk Access.** The proof is a run with no
+  `AUTHREQ_PROMPTING` line for the reader in the `tccd` log.
+- The real schema matched the one the reader expects for listing conversations.
+  Reading messages has not been tried.
+
 ## Not established
 
-- That Full Disk Access is enough, or that the narrower permission over other apps'
-  data would do under launchd: neither was granted to the probe.
+- That Full Disk Access is enough: it was not in force in any run so far.
 - Why the launchd `open()` stayed blocked after the denial. A second request may
   have been waiting behind the prompt the first run had left open.
 - Whether a rebuilt program needs the grant again. Expected, since an ad
