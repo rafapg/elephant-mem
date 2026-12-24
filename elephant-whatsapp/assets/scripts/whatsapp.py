@@ -49,8 +49,8 @@ SOURCE = Path(__file__).resolve().parent.parent / "reader" / "reader.c"
 LABEL = "com.elephant-mem.whatsapp-reader"
 ANSWER_SECONDS = 45          # over the reader's own 20 s limit on a hung open()
 SEEN_DAYS = 60
-# How an unmarked conversation is treated. Personal hides too much at worst.
-UNMARKED = "personal"
+# With no mark from the owner, the model decides the tag note by note.
+UNMARKED = "unmarked"
 STATES = {"ok", "empty", "no-permission", "no-list", "schema-changed", "database-replaced"}
 
 
@@ -549,7 +549,7 @@ def side_of(batch):
 
 def cmd_check(a):
     """What the notes of a batch must hold, read off the files: a note citing a
-    personal conversation has the tag, none quotes a message, none carries a
+    conversation marked personal has the tag, none quotes a message, none carries a
     value the masks catch."""
     side = read_json(side_of(a.batch), None)
     if side is None:

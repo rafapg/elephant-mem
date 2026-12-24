@@ -112,9 +112,12 @@ def batches():
         msg("e o prazo do cliente novo?", chat=TEAM, name="Time Fictício", sender="888@lid"),
     ], listed, (), "abc123")
     record("a short yes stays beside content", "me (the owner): ok" in text, text)
-    record("an unmarked conversation is personal, a marked one keeps its mark",
-           side["sources"] == {"whatsapp-abc123-c1": {"personal": True}, "whatsapp-abc123-c2": {"personal": False}},
+    record("an unmarked conversation says so, a marked one keeps its mark",
+           "direct · unmarked ·" in text and "group · work ·" in text
+           and side["sources"] == {"whatsapp-abc123-c1": {"personal": False}, "whatsapp-abc123-c2": {"personal": False}},
            side["sources"])
+    _, side = wa.clean([msg("a consulta ficou para terça")], {ANA: {"id": ANA, "mark": "personal"}}, (), "abc123")
+    record("a mark of personal binds the notes", side["sources"] == {"whatsapp-abc123-c1": {"personal": True}})
     record("a message cannot forge a heading or another speaker",
            text.count("\n## Conversation") == 2 and "\n- [2026-01-01" not in text, text)
     record("a name used on WhatsApp is marked, a stranger gets an alias",

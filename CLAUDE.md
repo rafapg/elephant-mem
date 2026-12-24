@@ -8,17 +8,21 @@ The **mechanics** of elephant-mem — the plugin, the bundle scripts, the docs. 
 holds no knowledge. A user's knowledge lives in their own bundle directory
 outside this repo (default `~/elephant`), git-versioned locally and never pushed.
 
-Three plugins ship from one marketplace (`.claude-plugin/marketplace.json`):
+Four plugins ship from one marketplace (`.claude-plugin/marketplace.json`):
 
 | directory | plugin | what it is |
 |---|---|---|
 | `plugin/` | `elephant-mem` | the memory itself — the mode-skills, scripts, templates |
 | `elephant-wiki/` | `elephant-wiki` | optional static wiki over a bundle, a `post_ingest` subscriber |
 | `elephant-trunk/` | `elephant-trunk` | optional skill taking a loose topic to dispatched work, reading every *how* from the owner's tagged facts; its `trunk.py` runs from the plugin and is never copied into the bundle |
+| `elephant-whatsapp/` | `elephant-whatsapp` | optional source for `catch-up`: a compiled reader over WhatsApp Desktop's local database on a Mac, and the masks that run before a model reads anything |
 
-## Versioning: three independent cycles
+## Versioning: four independent cycles
 
-`elephant-mem`, `elephant-wiki` and `elephant-trunk` version **separately**. They
+`elephant-mem`, `elephant-wiki`, `elephant-trunk` and `elephant-whatsapp` version
+**separately**. What is said below of the trunk (its own bump, CHANGELOG, tag prefix and
+place in the `update` plan) holds for `elephant-whatsapp`, whose tags are
+`whatsapp-v0.1.0-beta.N`. They
 are distinct plugins, installed separately, and the wiki changes far less often
 — as of `elephant-mem` 1.0.0-rc.2 the wiki is on 0.1.0-beta.4. The trunk
 started its own count at 0.1.0-beta.1. A gap between the numbers is expected and
@@ -130,6 +134,14 @@ Do this on a branch, land it through a PR, then tag the **merge commit** — the
   that no edit to the seed will ever reach; correcting a fact there is a manual
   step for its owner. Fix the seed anyway, and never read a live bundle's
   `config.md` as if it said what the seed says.
+
+## The WhatsApp reader
+
+- **A change to `elephant-whatsapp/assets/reader/reader.c` costs every user a step.** The
+  build is signed ad hoc, so a new one probably loses Full Disk Access until the owner
+  turns it on again. What can live in `whatsapp.py` does.
+- **Nothing real goes in the repository**: no message, name, number or group in a
+  fixture, a log, a spec or a commit. Every fixture is invented.
 
 ## Tests
 

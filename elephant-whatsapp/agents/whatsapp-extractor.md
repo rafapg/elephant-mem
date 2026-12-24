@@ -28,8 +28,10 @@ line at the end, naming the conversation and not repeating the text.
 Each candidate carries: the source slug, `fact` or `commitment`, the claim in English,
 the date it happened, every person or thing with **the name exactly as written** and
 the context that tells it apart, your confidence, and `personal: yes` when the subject
-is private life (family, health, money, home, relationships) even in a conversation
-marked work. Never write `personal: no`: the conversation's own mark decides that.
+is private life (family, health, money, home, relationships). In a conversation marked
+`unmarked` your answer is the one that counts, so judge every candidate. In one marked
+`personal` every note is personal already, and in one marked `work` say `yes` only when
+the subject plainly is private.
 
 **What to leave out.** Logistics that end the same day ("on my way", "call me at 3"),
 greetings, jokes, links with no comment, and anything you would only be guessing at. A

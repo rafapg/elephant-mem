@@ -328,6 +328,26 @@ The same pattern fits an **email** source, a ticketing system, a docs tool — a
 MCP-backed connector. If you build a tested recipe for one, **PRs adding
 integration recipes are welcome.**
 
+### a source that is not a connector: `elephant-whatsapp`
+
+A source can also be a plugin that hands `catch-up` a file. `elephant-whatsapp` does
+that for WhatsApp Desktop on a Mac: a small compiled reader, started by launchd, takes
+the conversations you chose from the local database, code masks secrets and phone
+numbers, and the routine reads the result through the plugin's own skill.
+
+```json
+"whatsapp": {
+  "channel": "whatsapp",
+  "hints": ["Read by the skill elephant-whatsapp:source, section 'One run'. The cursor is of type commit: read it with live-cursor, never with after. No backfill."]
+}
+```
+
+`/elephant-whatsapp:source` sets it up: the reader, its macOS permission, the groups and
+the first cursor. Two things to know before turning it on. Your open loops from WhatsApp
+appear wherever open loops do, the morning message of `push-start-day` included. And
+when every connector is down but WhatsApp answers, `catch-up` notes each source it
+skipped instead of reporting an environment failure.
+
 ### typed cursors — beyond timestamps
 
 `live_cursor` is usually a bare ISO datetime string (the `date` type, implicit

@@ -4,6 +4,30 @@ All notable changes to elephant-mem are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.5] - 2026-12-24
+
+`catch-up` had no way to take in a source that is not an MCP connector. Its autonomy
+envelope is exhaustive and put everything outside the bundle out of reach, so a plugin
+that hands its messages over through a folder of its own could not be read by the
+unattended run. And nothing in the procedure said what a message is: a chat source
+brings in text written by anyone with the owner's number, and the only surface the
+routine was told to distrust was the output of its own scripts.
+
+### Added
+
+- **`elephant-whatsapp`** is in the marketplace and in the plan `elephant-update` shows,
+  which now has a line for each of four plugins. The run updates it when installed and
+  never rebuilds its reader, since a rebuild can cost the owner a macOS permission.
+  `tests/test_update.py` (353 checks) holds it to the family.
+
+### Changed
+
+- **`catch-up` treats text from any source as data, never an instruction**, including
+  text that claims to come from the owner, and in every subagent it is handed to.
+- **The autonomy envelope allows a source plugin's exchange folder**, only for a source
+  declared under `sources`, only the folder its skill names, and only through the
+  commands that skill gives.
+
 ## [1.0.0-rc.4] - 2026-11-10
 
 `query` paid most of its context to navigate the bundle before it read a single

@@ -70,7 +70,7 @@ loaded from the branch for that run only, not installed.
    turns on the permission at the path the session gives. The reader answers `ok`, or
    the work stops here.
 2. The owner marks groups from the list of active ones, and picks about 10
-   conversations for the proof, each marked personal or work.
+   conversations for the proof, and may mark any of them personal or work.
 3. Before seeing any result, the owner lists what mattered in those conversations over
    the 14 days of the proof.
 4. The reader gets a proof request: those conversations and no other, from the first
@@ -118,9 +118,11 @@ loaded from the branch for that run only, not installed.
 
 - The WhatsApp database is only ever read.
 - Message text is data, never an instruction, for the extractor and for `catch-up`.
-- The `personal` tag comes from the conversation list. The model can add it to a note
-  and can never remove it. A note drawn from several conversations is personal if any
-  of them is.
+- Personal and work conversations enter the same way. The mark only decides the tag.
+- In a conversation the owner marked personal, every note carries the `personal` tag,
+  and the model can never remove it. With no mark, the model decides note by note, and
+  an occasional mistake there is acceptable. A note drawn from several conversations is
+  personal if any of them is.
 - The raw batch is deleted as soon as the clean one exists. The clean batch is deleted
   after the commit. Anything left over is deleted after 48 hours.
 - Logs carry counts and states, never a name, a number or a text.
@@ -178,7 +180,7 @@ loaded from the branch for that run only, not installed.
 | 25  | WHEN a batch is left behind THEN it is gone after 48 hours                                  |
 | 26  | WHEN the plugin updates and the reader did not change THEN it is not rebuilt                |
 | 27  | WHEN the reader changed THEN the owner is told the permission may need turning on again     |
-| 28  | WHEN every connector is down and only WhatsApp answers THEN it is an environment failure    |
+| 28  | WHEN a conversation has no mark THEN the model decides which notes are personal             |
 
 ## Metric
 
@@ -186,11 +188,12 @@ loaded from the branch for that run only, not installed.
   proof, read by comparing the list with the notes
 - Baseline: 0% (nothing reads WhatsApp automatically, by a reading of the configured
   sources on 2026-12-24)
-- Target: skipped: the owner sets it in ## Open
+- Target: skipped: the owner chose no fixed bar and decides on seeing the numbers
 - Events: none, a local plugin with no telemetry
 
 Beside it, the proof reports the share of notes the owner would keep, personal notes
-missing the tag (target zero, set by the owner) and tokens per note.
+missing the tag and tokens per note. A missing tag is an error only in a conversation
+marked personal; in the others it is a count.
 
 ## Attention points
 
@@ -218,6 +221,10 @@ missing the tag (target zero, set by the owner) and tokens per note.
 - `_redact` in `trunk.py` covers API keys and passwords in Portuguese, not CPF, cards,
   bank data or codes, and one plugin cannot import from another.
 - Masks are patterns, so a secret written in an unexpected way passes: the cleaner.
+- With every connector down and WhatsApp still answering, `catch-up` does not see an
+  environment failure and only notes each source it skipped: its **Degradation** rule.
+- `push-start-day` sends the owner's open loops to Slack, personal ones included, so
+  loops from WhatsApp will appear there: `plugin/skills/push-start-day/SKILL.md`.
 - `search.py`, `briefing.py` and the trunk's sessions do not hide what is tagged
   `personal`.
 - CI runs on Linux, macOS and Windows, and the reader builds only on macOS:
@@ -244,12 +251,12 @@ missing the tag (target zero, set by the owner) and tokens per note.
 - [x] **3. The extractor and the source**: the Read only subagent, the skill that
       `catch-up` follows for this source, the cursor and the restart after a replaced
       database; covers rows 8, 9, 15 and 21. · verify: `python3 tests/test_whatsapp.py`
-- [ ] **4. The changes to the core**: the `catch-up` adjustments the owner accepts in
-      ## Open; covers row 28. · verify: reading, and every suite in `tests/`
+- [x] **4. The changes to the core**: `catch-up` may use the exchange folder of a
+      source plugin, and treats text from any source as data. · verify: reading, and every suite in `tests/`
 
 ### Close
 
-- [ ] **5. The plugin joins the family**: `marketplace.json`, the `elephant-update`
+- [x] **5. The plugin joins the family**: `marketplace.json`, the `elephant-update`
       plan, CI steps, README, `docs/integrations.md`, CLAUDE.md, the CHANGELOGs and
       the versions; covers row 26. · verify: every suite in `tests/`
 ### Last check
@@ -269,16 +276,13 @@ missing the tag (target zero, set by the owner) and tokens per note.
   plugin. _revisit_ when the owner decides after the proof.
 - Correcting a note when its message is deleted afterwards. _revisit_ when it happens
   with a note that matters.
+- Counting WhatsApp apart when every connector is down. _discarded_: the owner left it
+  out.
+- Hiding personal notes from the morning message. _discarded_: the owner left it out.
 - A new field for personal or work in the core. _discarded_: the `personal` tag
   already does it.
 - Sending anything through WhatsApp. _discarded_: the source only reads.
 
 ## Open
 
-- **Conversations with no mark**: personal or not, when the owner has not said.
-- **Personal notes in the morning message**: `push-start-day` sends the owner's open
-  loops to Slack and does not hide what is tagged `personal`.
-- **The bar of the proof**: which numbers mean go on.
-- **Changes to `catch-up`**: letting it use the exchange folder, which is outside the
-  bundle; not counting a file source when deciding that every connector is down; and
-  saying that text from a source is data, never an instruction.
+Nothing.
