@@ -1,5 +1,5 @@
 ---
-status: pending
+status: in-progress
 created: 2026-12-24
 slug: elephant-whatsapp
 ---
@@ -104,11 +104,13 @@ loaded from the branch for that run only, not installed.
 
 - System notices, stickers and reactions are dropped. A short reply such as "ok" stays
   when the conversation has other content in the batch, because it can be the owner
-  accepting a commitment. A conversation holding only such replies is dropped.
+  accepting a commitment. A conversation holding only such replies is dropped, unless
+  a bare yes or no answers something said right before, even in an earlier batch.
 - Passwords, access and verification codes, API keys, CPF, card numbers, bank account
   data, payment slip numbers and Pix keys are replaced by a marker that names the kind.
-- Phone numbers never reach the model. Someone with no saved name appears as an
-  unsaved contact, with a stable alias inside the batch.
+- Phone numbers never reach the model. Someone with no saved name appears by the
+  name they use on WhatsApp, marked with `~`, or as an unsaved contact with a stable
+  alias inside the batch.
 - No note quotes a message. The source record names the conversation, the dates and
   `channel: whatsapp`.
 
@@ -227,19 +229,19 @@ missing the tag (target zero, set by the owner) and tokens per note.
 
 ### The reader
 
-- [ ] **1. The reader answers a request**: the compiled program, its launchd job and
+- [x] **1. The reader answers a request**: the compiled program, its launchd job and
       its install, over an invented database with the real schema; covers rows 7, 10
       to 14, 18, 19, 22 to 24 and 27. · verify: `python3 tests/test_whatsapp_reader.py`
 
 ### From raw to clean
 
-- [ ] **2. The cleaner**: noise, masks, aliases, the `personal` mark, batch deletion
+- [x] **2. The cleaner**: noise, masks, aliases, the `personal` mark, batch deletion
       and the status command; covers rows 16, 17, 20 and 25.
       · verify: `python3 tests/test_whatsapp.py`
 
 ### Into the routine
 
-- [ ] **3. The extractor and the source**: the Read only subagent, the skill that
+- [x] **3. The extractor and the source**: the Read only subagent, the skill that
       `catch-up` follows for this source, the cursor and the restart after a replaced
       database; covers rows 8, 9, 15 and 21. · verify: `python3 tests/test_whatsapp.py`
 - [ ] **4. The changes to the core**: the `catch-up` adjustments the owner accepts in
