@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -231,6 +232,8 @@ def exchange(home):
     code, out = run("proof", "--chats", closed, "--since", "2026-09-01", "--until", "2026-09-15")
     record("a proof reads its closed list and offers no cursor",
            asked["chats"] == [ANA] and asked["until"] > asked["since"] and out["cursor"] is None and out["messages"] == 2, out)
+    record("the last day of a proof is read whole",
+           asked["until"] == int(datetime(2026, 9, 16).timestamp()), asked["until"])
     return out["batch"]
 
 

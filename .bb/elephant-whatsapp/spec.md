@@ -262,7 +262,7 @@ marked personal; in the others it is a count.
       the versions; covers row 26. · verify: every suite in `tests/`
 ### Last check
 
-- [ ] **6. No real data in the branch**: a search of the branch's whole diff and
+- [x] **6. No real data in the branch**: a search of the branch's whole diff and
       commit messages for real names, groups, numbers and texts, compared on this Mac
       and reported as counts only. · verify: reading
 

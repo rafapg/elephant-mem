@@ -38,7 +38,7 @@ import subprocess
 import sys
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 for _stream in (sys.stdout, sys.stderr):
@@ -393,9 +393,11 @@ def deliver(head, rows, listed, **more):
     return 0
 
 
-def day(value):
+def day(value, last=False):
+    """The moment a date starts, or with `last` the moment it is over."""
     try:
-        return int(datetime.fromisoformat(value).timestamp())
+        start = datetime.fromisoformat(value)
+        return int((start + timedelta(days=1) if last else start).timestamp())
     except ValueError:
         raise SystemExit(f"not a date: {value}")
 
@@ -532,7 +534,7 @@ def cmd_proof(a):
     if not chosen or not all(isinstance(c, dict) and c.get("id") for c in chosen):
         return fail('the proof\'s list is {"chats": [{"id": …, "mark": "personal|work"}, …]}')
     head, rows = ask(kind="messages", chats=[c["id"] for c in chosen], limit=4999,
-                     since=day(a.since), until=day(a.until))
+                     since=day(a.since), until=day(a.until, last=True))
     return deliver(head, rows, {c["id"]: c for c in chosen}, no_cursor=True)
 
 
