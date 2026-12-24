@@ -221,6 +221,8 @@ marked personal; in the others it is a count.
   before any SQLite call: the reader.
 - `mode=ro` still needs the `-wal` and `-shm` files, and `immutable=1` missed the
   newest messages in a test: the reader's connection.
+- macOS enforces the hardened runtime only with System Integrity Protection on. With it
+  off, another program can load code into the reader: the reader's signature.
 - Whether WhatsApp really moves a conversation from a phone number to a `@lid` is not
   known. The reader accepts both, and row 30 covers it without depending on the answer.
 - Old history downloaded later enters as news with its old dates, and a message that

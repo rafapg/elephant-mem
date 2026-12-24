@@ -34,7 +34,7 @@ What is below is how it works after that.
   not. A missing permission can hang the first read instead of failing it, so it gives
   up on its own after 20 seconds.
   It is signed with the hardened runtime, so a library another program injects does not
-  load; it refuses a link in the place of any of its folders; and it
+  load while the Mac has System Integrity Protection on, as it comes; it refuses a link in the place of any of its folders; and it
   deletes only files named as its own.
 - **The masks and the noise filter** (`assets/scripts/whatsapp.py`), outside the reader
   so that changing one never costs the permission. A secret sent alone, right after

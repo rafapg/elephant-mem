@@ -134,8 +134,16 @@ def holds(base, reader):
     subprocess.run(["clang", "-std=c11", "-DELEPHANT_WHATSAPP_TEST", "-o", str(bare), str(SOURCE), "-lsqlite3"], check=True)
     env = {"DYLD_INSERT_LIBRARIES": str(lib), "EW_ROOT": str(base), "EW_DB": "/nowhere"}
     outs = [subprocess.run([str(x)], capture_output=True, env=env).stdout for x in (bare, reader)]
-    record("code of another program does not load into the reader (it does without the signature)",
-           outs[0] == b"INJECTED" and outs[1] == b"", outs)
+    # macOS enforces the signature's protection only with System Integrity
+    # Protection on, and a CI machine can have it off: there, only the flag is read.
+    sip = subprocess.run(["csrutil", "status"], capture_output=True, text=True).stdout.strip()
+    if "status: disabled" in sip:
+        shown = subprocess.run(["codesign", "--display", "--verbose", str(reader)], capture_output=True, text=True).stderr
+        record(f"the reader is signed with the hardened runtime (loading was NOT tried: {sip})",
+               re.search(r"flags=\S*\bruntime\b", shown), shown)
+    else:
+        record("code of another program does not load into the reader (it does without the signature)",
+               outs[0] == b"INJECTED" and outs[1] == b"", (outs, sip))
 
     old = (time.time() - 49 * 3600,) * 2
     b = Box(base, reader, "links")
@@ -193,7 +201,9 @@ def broken(base, reader):
     head, rows = b.ask(since=1)
     record("whole, it reads", head and len(rows) == 7)
     b.answer.unlink()
-    b.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    # Out of WAL: some builds of SQLite delete that file on closing, and a
+    # read-only reader cannot make it again.
+    b.db.execute("PRAGMA journal_mode=DELETE")
     b.db.close()
     data = bytearray(b.dbpath.read_bytes())
     size = int.from_bytes(data[16:18], "big")
