@@ -148,7 +148,7 @@ _PHONE = re.compile(
     rf"|(?<![\w.,/-])(?!\d\d0 \d\d0 \d{{3}}0)(?:1[ .-])?(?:\([2-9]\d{{2}}\) ?|[2-9]\d{{2}}-|[2-9]\d{{2}}\.|[2-9]\d{{2}} )[2-9]\d{{2}}[ .-]\d{{4}}{_PHONE_END}"
     r"(?!\s*(?:reais|mil\b|pessoas|unid))"
     # Glued to the word that announces it.
-    r"|(?i:(?<=\btel)|(?<=\bcel)|(?<=\bfone)|(?<=\bzap)|(?<=\bwhats)|(?<=\bwhatsapp))\+?\(?\d(?:[ ().\-]{0,2}\d){7,12}(?!\d)"
+    r"|(?i:(?<=\btel)|(?<=\bcel)|(?<=\bfone)|(?<=\bcelular)|(?<=\btelefone)|(?<=\bzap)|(?<=\bwhats)|(?<=\bwhatsapp))\+?\(?\d(?:[ ().\-]{0,2}\d){7,12}(?!\d)"
     r"|(?i:(?<=wa\.me/)|(?<=phone=)|(?<=tel:))\+?\d{8,15}")
 _LANDLINE = re.compile(rf"(?<![\d.,/-])(?!20\d\d-20)[2-5]\d{{3}}-\d{{4}}{_PHONE_END}(?!\s*(?:reais|mil\b|pessoas|unid))")
 _MENTION = re.compile(r"@\d{6,}")
@@ -1087,7 +1087,14 @@ def side_of(batch):
 
 _SAID = re.compile(r'^- (?:\(context\) )?\[[^\]]*\] (?:OWNER|OTHER (?:"[^"]*"(?: \(a name they chose\))?|unsaved contact \d+)): ')
 _GENERATED = {"index.md", "open-loops.md", "resolved-loops.md", "log.md"}
+_ARCHIVE = ".facts-archive.md"   # where build-index.py puts what does not fit in a page
 _NOTES = ("facts", "tracking", "sources")
+
+
+def _generated(name):
+    """A page a script writes: it has no tags of its own and lists everybody's notes."""
+    name = name.rsplit("/", 1)[-1]
+    return name in _GENERATED or name.endswith(_ARCHIVE)
 
 
 def _words(text):
@@ -1201,7 +1208,7 @@ def cmd_check(a):
     files = {}
     for path, (whole, added, fresh) in changed.items():
         rel = path.relative_to(root).as_posix()
-        if path.name not in _GENERATED:
+        if not _generated(path.name):
             files[rel] = tuple(re.sub(r"(?s)<!-- BEGIN auto-.*?<!-- END auto-[^>]*-->", "", x) for x in (whole, added)) + (fresh,)
 
     def tagged(text):
@@ -1218,7 +1225,7 @@ def cmd_check(a):
         if rel in files:
             return files[rel][0]
         path = root / rel
-        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() and not _generated(rel) else ""
 
     def derived(rel):
         """The notes this one was made from. A loop is made of what it points at;

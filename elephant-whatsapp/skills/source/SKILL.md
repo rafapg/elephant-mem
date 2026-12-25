@@ -85,7 +85,9 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
    lists in `unsourced` gets its source; one of another source is not yours to change.
    When none of the candidates deserved a note, add `--nothing-filed`: the batch was read,
    and the cursor advances as usual. It then refuses any new note with no source, since
-   that one may be of this batch: give it its source, whichever it is.
+   that one may be of this batch: give it its source, whichever it is. A new note that
+   `rests only on an old source` of the owner's own words also cites the source record of
+   this run it came from.
 6. **Advance, commit, finish.** `state.py advance-live whatsapp "<cursor>" --type commit`
    with the cursor `next` printed, in the same commit as the notes. After the commit
    lands, and only then, `<script> done <batch>`. If the commit fails, leave

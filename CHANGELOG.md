@@ -4,7 +4,7 @@ All notable changes to elephant-mem are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0-rc.6] - Unreleased
+## [1.0.0-rc.6] - 2026-12-25
 
 The rule that opened a source plugin's exchange folder to `catch-up` ended in "never a
 file the plugin reads from". The batch the plugin hands over is one of those, so an

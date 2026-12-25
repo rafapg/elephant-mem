@@ -10,7 +10,7 @@ cut, which is the day it lands on `main`.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0-beta.2] - Unreleased
+## [0.1.0-beta.2] - 2026-12-25
 
 An automatic review of the release found ten things and all of them held: six in the code
 and four in what the text promised. The one that lost messages: a restart after a
@@ -30,9 +30,13 @@ built again, and that probably costs one permission step.
 - **A restart has a cursor of its own**, `<database>~<reading>:<position>`, and never writes
   over the old one.
 - **A proof is read whole.** One of more than 4,999 messages stopped at the first page.
-- **Phone numbers written as 415-555-0132**, or glued to `tel`, are masked.
+- **Phone numbers written as 415-555-0132**, or glued to `tel` or `celular`, are masked.
 - **`check` reads the tags and not the line they are on**: `tags: [home] # personal` passed.
   A list over several lines, which failed, passes.
+- **`check` no longer takes a generated page for a note.** Past 200 resolved loops the
+  memory writes the rest to `resolved-loops.facts-archive.md`; one personal loop in it
+  asked for a tag that page has no place for, and would have stopped every run. Nor does a
+  loop that links the board of open loops inherit what is private in all of them.
 - **`check` catches a new note that rests only on an old source of the owner's own words**,
   and a note with no source when the run says nothing was filed.
 - **`mark` no longer settles a conversation listed twice** by keeping the last entry, which

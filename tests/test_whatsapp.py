@@ -105,6 +105,7 @@ def masks():
         ("Call 415-555-0132.", "0132"), ("me liga no (415) 555-0132", "0132"), ("(415)555-0132", "0132"),
         ("1-415-555-0132", "0132"), ("415.555.0132", "0132"), ("415 555 0132, please", "0132"),
         ("tel11987654321", "7654"), ("cel 11987654321", "7654"), ("whatsapp5511987654321", "7654"),
+        ("celular11987654321", "7654"), ("Telefone11987654321", "7654"), ("telefone(11)98765-4321", "4321"),
         ("conta é 56789-0", "56789"), ("usa Batata2026 como senha", "Batata"), ("usa batata como senha", "batata"),
         ("use hunter as the password", "hunter"), ("senha 12/05/1990", "1990"), ("password 1990-05-12", "1990"),
         ("use 4829 para confirmar", "4829"), ("bradesco 1234 567890", "567890"),
@@ -541,6 +542,16 @@ def notes(home, batch):
     record("only what is new is held against the note", out == (0, []), out)
     out = verdict(dict(rel=fact, prose="The code freeze starts 2026-12-28, see PR 1234. 👨\u200d👩\u200d👧"))
     record("a legitimate note passes", out == (0, []), out)
+    old = "sources/2026-08/2026-08-01-whatsapp-0a1b2c-c1.md"
+    # What build-index.py writes has no tags of its own, and lists everybody's loops.
+    for page in ("tracking/resolved-loops.facts-archive.md", "entities/person/ana.facts-archive.md", "tracking/resolved-loops.md"):
+        out = verdict(dict(rel=fact), dict(rel=loop, src=f"/{fact}"), dict(rel=page, src="", tags="[]", prose=f"Exam /{loop} /{fact}"))
+        record(f"a generated page is not a note: {page}", out == (0, []), out)
+    for page in ("tracking/open-loops.md", "tracking/resolved-loops.facts-archive.md"):
+        private = dict(rel="tracking/loops/old.md", src="/" + old)
+        out = verdict(dict(rel=fact), dict(rel="tracking/loops/b.md", src=slack, tags="[work]", prose=f"See /{page}"),
+                      base=[dict(rel=old, src=""), private, dict(rel=page, src="", tags="[]", prose="/tracking/loops/old.md")])
+        record(f"nor a way from one loop to all the others: {page}", out == (0, []), out)
     for tags in ("[home] # personal", "[home]\n# personal", "\n  - home # personal", "[home, 'not personal']", "[home,\n  work] # personal"):
         out = verdict(dict(rel=fact, tags=tags))
         record(f"a comment or part of a tag is not the tag: {tags!r}", out[1] == missing, out)
