@@ -140,7 +140,7 @@ def holds(base, reader):
     if "status: disabled" in sip:
         shown = subprocess.run(["codesign", "--display", "--verbose", str(reader)], capture_output=True, text=True).stderr
         record(f"the reader is signed with the hardened runtime (loading was NOT tried: {sip})",
-               re.search(r"flags=\S*\bruntime\b", shown), shown)
+               bool(re.search(r"flags=\S*\bruntime\b", shown)), shown)
     else:
         record("code of another program does not load into the reader (it does without the signature)",
                outs[0] == b"INJECTED" and outs[1] == b"", (outs, sip))
