@@ -1201,7 +1201,7 @@ def tags_of(text):
     else:
         items = []
         for line in filter(str.strip, after):
-            if not re.match(r"[ \t]*- ", line):
+            if not re.match(r"[ \t]*-(?:[ \t]|$)", line):   # an item can be empty, or only a comment
                 break
             items.append(line.strip()[2:])
     return {x.strip().strip("\"'").strip() for x in items}

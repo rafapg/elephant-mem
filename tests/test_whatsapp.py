@@ -557,9 +557,14 @@ def notes(home, batch):
         record(f"a comment or part of a tag is not the tag: {tags!r}", out[1] == missing, out)
     for tags in ("[home, personal] # why", "\n  - home\n  # a comment\n  - \"personal\"", "\n- personal", "[home,\n  'personal']", "personal",
                  '["home #1", personal]', "\n  - 'home #1'\n  - personal", '["x]y", personal]', '["a, b",\n "c #2",  # why\n personal]',
-                 "[Ana's, personal]"):
+                 "[Ana's, personal]",
+                 "\n  - #trabalho\n  - personal", "\n  - # ver depois\n  - personal", "\n  -\n  - personal", "\n-\n- personal"):
         out = verdict(dict(rel=fact, tags=tags))
         record(f"and the tag counts however it is written: {tags!r}", out == (0, []), out)
+    kept = "sources/2026-08/2026-08-01-whatsapp-0a1b2c-c1.md"
+    out = verdict(dict(rel=fact), dict(rel="facts/b.md", src="/" + kept, tags="[home]"),
+                  base=[dict(rel=kept, src="", tags="\n  - #trabalho\n  - personal")])
+    record("an old source tagged that way still makes its notes personal", out[1] == [("facts/b.md", "personal tag missing")], out)
     mine = "sources/2026-08/2026-08-01-claude-code.md"
     out = verdict(dict(rel=fact), dict(rel="facts/b.md", src="/" + mine, tags="[work]"), base=[dict(rel=mine, src="", channel="claude-code")])
     record("a new fact that rests only on an old source of the owner's own words is caught",
