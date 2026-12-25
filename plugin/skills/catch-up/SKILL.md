@@ -52,9 +52,10 @@ diagnosed, indistinguishable in `log.md` from quiet hours.
 
 Nothing about the run argues for delegating it either. A scheduled task already
 starts in the bundle with a context of its own, so there is no main context to
-protect. The one legitimate fan-out is *inside* the procedure — step 3 sends
+protect. The legitimate fan-out is *inside* the procedure — step 3 sends
 **already fetched** text to extraction subagents that call no connector and
-write nothing.
+write nothing, and a source plugin's batch goes to the agent its skill names,
+under the same terms.
 
 ## Authority
 

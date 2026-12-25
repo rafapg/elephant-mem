@@ -11,8 +11,9 @@ Low-confidence items are still written but also **queued** to
 **Run this on the main thread.** Steps 1–2 call the MCP connectors, and a
 subagent does not inherit them — `elephant-worker` carries no MCP connector at
 all and must never be handed this routine (`SKILL.md` → *Execution context*). The
-only delegation this procedure allows is step 3, which fans out over text that
-is already fetched.
+only delegations this procedure allows are step 3, which fans out over text that
+is already fetched, and the agent a source plugin's skill names, which reads the
+one batch it is handed and writes nothing.
 
 ## What drives it: `sources`
 
@@ -131,8 +132,9 @@ report-don't-act default stands.
 
 - **A source plugin's exchange folder**, when that source is declared under `sources` and
   its plugin's own skill names the folder. The run may ask for a reading and delete the
-  batch it finished, only through the commands that skill gives. Nothing else outside
-  `<bundle>`, and never a file the plugin reads from.
+  batch it finished, only through the commands that skill gives, and hand
+  that batch to the agent the skill names, which opens it to read. Nothing else outside
+  `<bundle>`: never the database of the app the plugin reads, nor an answer not cleaned yet.
 
 **Yellow — file to the backlog, do not act.** Real findings you are not
 authorized to fix:

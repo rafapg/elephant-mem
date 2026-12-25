@@ -1,7 +1,7 @@
 {
   "name": "elephant-whatsapp",
   "description": "WhatsApp as a source of your elephant-mem memory, on a Mac with WhatsApp Desktop — a small compiled reader takes only the conversations you chose from the local database, secrets and phone numbers are masked in code, and catch-up files what matters. It only reads: nothing is sent, and nothing leaves the machine but what your model reads.",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "author": {
     "name": "Rafael Girolineto"
   }

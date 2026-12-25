@@ -84,7 +84,10 @@ Called from `catch-up`, in place of its sweep for this source. The rest of that 
    wrongly is said another way, not dropped with the fact. A note of this batch that it
    lists in `unsourced` gets its source; one of another source is not yours to change.
    When none of the candidates deserved a note, add `--nothing-filed`: the batch was read,
-   and the cursor advances as usual.
+   and the cursor advances as usual. It then refuses any new note with no source, since
+   that one may be of this batch: give it its source, whichever it is. A new note that
+   `rests only on an old source` of the owner's own words also cites the source record of
+   this run it came from.
 6. **Advance, commit, finish.** `state.py advance-live whatsapp "<cursor>" --type commit`
    with the cursor `next` printed, in the same commit as the notes. After the commit
    lands, and only then, `<script> done <batch>`. If the commit fails, leave
@@ -108,7 +111,8 @@ The log line carries counts and states, never a name or a text.
    can, and it is asked for that one path only.
 2. `<script> chats` lists conversations with names and counts. Show it to the owner in
    the conversation and never write it to a file of a repository. Groups enter only when
-   chosen (`<script> mark <id> --in --mark personal|work`, with the short id `chats` shows); direct conversations the owner
+   chosen (`<script> mark <id> --in --mark personal|work`, with the short id `chats` shows),
+   and bring what is sent from then on; direct conversations the owner
    has answered enter on their own (`--out` takes one out). Marking is optional: in an
    unmarked conversation the extractor decides, note by note, what is personal.
 3. Register the cursor: run `next` with none, then
@@ -128,14 +132,18 @@ Mac days late, and what an earlier batch had comes back only as context. `starte
 is the day it reads from. With no date kept for that cursor it asks for `--since <date>`: give a day
 well before the last run that worked. File it as a normal batch, with its cursor. While
 it says `more: true`, go on with `next --cursor "<cursor>"`, in this run or in the next
-ones: the cursor remembers the date until the restart is over.
+ones: the cursor remembers the date until the restart is over. Its cursor has a `~` in it:
+use it whole.
 
 ## After `no-list`
 
-`detail` says why. `conversations`: the list is missing or broken. `entry N: …`: it holds a
-word nobody knows, and `mark` on that conversation repairs it. `unmatched`: a direct
+`detail` says why. `conversations`: the list is missing or broken. `entry N: …`: that entry
+says something nobody knows. `mark` on the conversation replaces a wrong `in` or `mark`.
+A field with another name, a wrong id or a conversation listed twice is corrected by hand
+in `conversations.json`, by the owner: a mistyped field may be the one that kept a
+conversation out. `mark` answers `still_wrong` while something is left. `unmatched`: a direct
 conversation with no entry is about to enter, and it may be one the owner took out or
 marked personal, under a new id: that one is no longer in WhatsApp, or both are there with
-the same name. The owner looks at `chats` and marks the new one (`--out`, `--in`, or
+the same name. `look_at` gives their short ids. The owner looks at `chats` and marks the new one (`--out`, `--in`, or
 `--mark`). If `listed_but_not_found` names an entry that is really gone, they run
 `<script> mark <old id> --forget`. Nothing is lost meanwhile: the cursor waits.

@@ -282,6 +282,20 @@ def born(base, reader):
     record("and once it is marked too, the rest goes on without it", texts(rows) == ["oi, tudo certo por lá"], rows)
 
 
+def clock(base, reader):
+    """A message that turns 20 minutes old while the reader works."""
+    b = Box(base, reader, "clock")
+    say(b.db, 1, "respondi", 900, mine=1)
+    head, _ = b.ask()
+    cur = {"db": head["db"], "pk": head["pk"]}
+    pk = say(b.db, 1, "quase vinte minutos", 19.5)
+    found = []
+    for tick in (8, 11, 14, 17):   # the clock jumps this much each time it is looked at
+        head, rows = b.ask(env={"EW_TICK": str(tick)}, after=cur)
+        found.append((head["pk"] >= pk, "quase vinte minutos" in texts(rows)))
+    record("the header and the messages of one reading go by the same moment", all(x == y for x, y in found), found)
+
+
 def rounds(base, reader):
     """Reader, cleaning and `done` together, one round after another."""
     def box(name):
@@ -443,6 +457,113 @@ def rounds(base, reader):
     listed = json.loads((b.root / "conversations.json").read_text())["chats"]
     record("and marking it moves its entry to the new id, still out",
            [(x["id"], x["in"], x["mark"]) for x in listed if x["id"] != TEAM] == [("555000@lid", False, "work")], listed)
+
+    b = box("r12")
+    say(b.db, 1, "respondi", 900, mine=1)
+    c, *_ = turn(None)
+    group = {x["name"]: x["id"] for x in run("chats")["chats"]}["Grupo Barulho"]
+    for i in range(20):
+        say(b.db, 5, f"antiga {i}", 130)
+    say(b.db, 5, "conversa de antes da escolha", 120)
+    run("mark", group, "--in")
+    path = b.root / "conversations.json"
+    listed = json.loads(path.read_text())
+    entry = next(x for x in listed["chats"] if x["id"] == NOISE)
+    record("choosing a group keeps the moment of the choice", abs(entry.get("from", 0) - time.time()) < 60, entry)
+    entry["from"] = int(time.time()) - 70 * 60   # as if it had been chosen then
+    path.write_text(json.dumps(listed))
+    say(b.db, 5, "primeira depois da escolha", 60)
+    say(b.db, 5, "chegou depois, enviada antes", 100)
+    c2, news, old, _ = turn(c)
+    record("a group chosen now brings what was sent after the choice, and the rest only as context",
+           news == ["primeira depois da escolha"] and "conversa de antes da escolha" in old and len(old) <= 11, (news, old))
+    head, rows = b.ask(after=dict(zip(("db", "pk"), wa.split_cursor(c)[::2])))
+    for left in (b.answer, b.root / "exchange" / "lock"):
+        left.unlink()
+    record("and the reader lets out no more of the old ones than that context", head["state"] == "ok" and len(rows) == 11, len(rows))
+    closed = b.root / "closed.json"
+    closed.write_text(json.dumps({"chats": [{"id": NOISE}]}))
+    out = run("proof", "--chats", closed, "--since", "2020-01-01", "--until", "2099-01-01")
+    record("a proof still reads the period it was asked for", out["messages"] == 23, out)
+    run("mark", group, "--in", "--mark", "work")
+    kept = next(x for x in json.loads(path.read_text())["chats"] if x["id"] == NOISE)
+    record("marking a group that is already in does not move it", kept.get("from") == entry["from"], kept)
+    run("mark", group, "--out")
+    say(b.db, 5, "enquanto estava fora", 25)
+    run("mark", group, "--in")
+    record("leaving and coming back starts again from the choice", turn(c2)[1] == [])
+
+    b = box("r16")
+    ana = {x["name"]: x["id"] for x in run("chats")["chats"]}["Ana Teste"]
+    c, *_ = turn(None)
+    run("mark", ana, "--out")
+    say(b.db, 1, "pergunta feita antes", 50)
+    say(b.db, 1, "resposta de antes", 45, mine=1)
+    run("mark", ana, "--in")
+    record("a direct conversation let back in does not bring what it held either", turn(c)[1] == [])
+    path = b.root / "conversations.json"
+    listed = json.loads(path.read_text())
+    next(x for x in listed["chats"] if x["id"] == ANA)["from"] = int(time.time()) - 40 * 60
+    path.write_text(json.dumps(listed))
+    say(b.db, 1, "assunto novo de agora", 30)
+    _, news, old, _ = turn(c)
+    record("not even as the question of a first reply", news == ["assunto novo de agora"] and "pergunta feita antes" in old, (news, old))
+
+    b = box("r13")
+    say(b.db, 1, "respondi", 900, mine=1)
+    say(b.db, 1, "segunda", 800)
+    c0, *_ = turn(None)
+    b.db.execute("UPDATE ZWAMESSAGE SET ZSTANZAID='X'||Z_PK, ZTEXT='outra '||Z_PK")
+    b.db.commit()
+    record("a database put back under the same name is noticed", turn(c0)[3] == "database-replaced")
+    c1, news, *_ = turn(c0, "--limit", 1, cmd="restart")
+    c2, more, *_ = turn(c1, "--limit", 1)
+    record("the restart reads it", news + more == ["outra 1", "outra 2"], (news, more))
+    record("its cursor is not the old one, though it ends on the same message", c2 != c0, (c0, c2))
+    record("and after undoing it the old cursor still says the database was replaced", turn(c0)[3] == "database-replaced")
+    record("so that doing it again gives the messages again", turn(c0, cmd="restart")[1] == ["outra 1", "outra 2"])
+    record("while the new cursor goes on", turn(c2)[3] == "empty")
+
+    b = box("r14")
+    for i in range(8):
+        say(b.db, 1, f"mensagem {i}", 900 - i, mine=1)
+    closed = b.root / "closed.json"
+    closed.write_text(json.dumps({"chats": [{"id": ANA}]}))
+    real_ask = wa.ask
+    wa.ask = lambda **k: real_ask(**{**k, "limit": min(k.get("limit", 3), 3)})
+    try:
+        out = run("proof", "--chats", closed, "--since", "2020-01-01", "--until", "2099-01-01")
+    finally:
+        wa.ask = real_ask
+    body = Path(out["file"]).read_text(encoding="utf-8")
+    record("a proof longer than one page is read whole, each message once",
+           (out["messages"], out["more"]) == (8, False) and all(body.count(f"mensagem {i}") == 1 for i in range(8)), out)
+
+    def swapped(**k):   # a backup is put back between two pages
+        if "after" in k:
+            b.db.execute("UPDATE ZWAMESSAGE SET ZSTANZAID='X'||Z_PK")
+            b.db.commit()
+        return real_ask(**{**k, "limit": 3})
+    wa.ask = swapped
+    try:
+        out = run("proof", "--chats", closed, "--since", "2020-01-01", "--until", "2099-01-01")
+    finally:
+        wa.ask = real_ask
+    record("a proof does not mix two databases", out["state"] == "database-replaced" and "file" not in out, out)
+
+    b = box("r15")
+    say(b.db, 1, "respondi", 900, mine=1)
+    c, *_ = turn(None)
+    ids = {x["name"]: x["id"] for x in run("chats")["chats"]}
+    run("mark", ids["Ana Teste"], "--out")
+    b.db.execute("INSERT INTO ZWACHATSESSION VALUES(20,'555000@lid','Ana Teste')")
+    say(b.db, 20, "oi", 60, mine=1)
+    (b.root / "chats.json").unlink()
+    out = run("next", "--cursor", c)
+    record("the stop over two conversations of one name gives the short ids of both, and no name",
+           out.get("look_at") == [{"new": wa.alias("555000@lid"), "like": wa.alias(ANA)}] and "Ana" not in json.dumps(out), out)
+    run("mark", wa.alias("555000@lid"), "--out")
+    record("and they work in `mark`", turn(c)[3] == "empty")
 
     b = box("r8")
     say(b.db, 1, "respondi", 900, mine=1)
@@ -625,6 +746,7 @@ def main():
         broken(base, reader)
         moved(base, reader)
         born(base, reader)
+        clock(base, reader)
         rounds(base, reader)
 
         shipped = base / "shipped"

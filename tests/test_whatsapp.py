@@ -102,6 +102,10 @@ def masks():
         ("RG 12.345.678-9", "345"), ("12.345.678-X", "345"), ("rg: 123456789", "456"), ("CNPJ 12.345.678/0001-95", "678"),
         ("passaporte FA123456", "123456"), ("CNH 01234567890", "4567"), ("a chave é ana@exemplo.com", "ana@"),
         ("bradesco 1234 56789-0", "56789"), ("chave pix 98765-4321, no nome da Ana", "98765"),
+        ("Call 415-555-0132.", "0132"), ("me liga no (415) 555-0132", "0132"), ("(415)555-0132", "0132"),
+        ("1-415-555-0132", "0132"), ("415.555.0132", "0132"), ("415 555 0132, please", "0132"),
+        ("tel11987654321", "7654"), ("cel 11987654321", "7654"), ("whatsapp5511987654321", "7654"),
+        ("celular11987654321", "7654"), ("Telefone11987654321", "7654"), ("telefone(11)98765-4321", "4321"),
         ("conta é 56789-0", "56789"), ("usa Batata2026 como senha", "Batata"), ("usa batata como senha", "batata"),
         ("use hunter as the password", "hunter"), ("senha 12/05/1990", "1990"), ("password 1990-05-12", "1990"),
         ("use 4829 para confirmar", "4829"), ("bradesco 1234 567890", "567890"),
@@ -120,7 +124,7 @@ def masks():
             "são 120 pessoas e 30 mesas", "passou no teste", "chego às 14h30", "a conta deu 150 reais",
             "ana@exemplo.com vai participar", "o código entra em vigor em 2026-12-28",
             "a senha do portal expirou, avisa o Carlos", "qual é a senha", "a senha não funciona no sistema",
-            "use 1500 g", "use 2000 metros de cabo", "caixa 2500 3000 parafusos",
+            "vieram 200 300 4000", "são 250-300 pessoas", "de 415.555 para 500.132", "sala 415-555", "use 1500 g", "use 2000 metros de cabo", "caixa 2500 3000 parafusos",
             "a senha do portal expira em março", "a senha expira em 24/12/2026", "pedido nº 1198765432".replace("º", "o"),
             "protocolo 1198765432", "3000-4000 reais", "vieram 3000-4000 pessoas", "conta 2500 reais", "a conta é 1500 reais",
             "código de rastreio: NL987654321BR", "rastreio NL987654321BR", "senha incorreta", "usamos 4 cartões, 12/28 vence", "use 2000 reais", "vendemos 12345678 unidades"]
@@ -401,6 +405,12 @@ def exchange(home):
         record(f"a word the list does not know stops the reading: {entry}", code == 1 and out["state"] == "no-list", out)
     (home / "conversations.json").write_text(json.dumps({"chats": [{"id": ANA, "in": False}, {"id": ANA, "in": True}]}))
     record("nor does the same conversation twice", run("next")[1]["state"] == "no-list")
+    before = (home / "conversations.json").read_text()
+    code, out = run("mark", TEAM, "--in")
+    record("and `mark` does not settle it by keeping the last one", code != 0 and (home / "conversations.json").read_text() == before, out)
+    (home / "conversations.json").write_text(json.dumps({"chats": [{"id": ANA, "In": False}]}))
+    code, out = run("mark", ANA, "--mark", "personal")
+    record("a field nobody knows is still there after `mark`, which says so", "entry 1" in str(out.get("still_wrong")), out)
     reader({"state": "empty", "db": DB, "pk": 90, "more": False})
     run("mark", ANA, "--mark", "personal")
     (home / "conversations.json").write_text(json.dumps({"chats": [{"id": ANA, "mark": "pessoal"}]}))
@@ -532,6 +542,40 @@ def notes(home, batch):
     record("only what is new is held against the note", out == (0, []), out)
     out = verdict(dict(rel=fact, prose="The code freeze starts 2026-12-28, see PR 1234. 👨\u200d👩\u200d👧"))
     record("a legitimate note passes", out == (0, []), out)
+    old = "sources/2026-08/2026-08-01-whatsapp-0a1b2c-c1.md"
+    # What build-index.py writes has no tags of its own, and lists everybody's loops.
+    for page in ("tracking/resolved-loops.facts-archive.md", "entities/person/ana.facts-archive.md", "tracking/resolved-loops.md"):
+        out = verdict(dict(rel=fact), dict(rel=loop, src=f"/{fact}"), dict(rel=page, src="", tags="[]", prose=f"Exam /{loop} /{fact}"))
+        record(f"a generated page is not a note: {page}", out == (0, []), out)
+    for page in ("tracking/open-loops.md", "tracking/resolved-loops.facts-archive.md"):
+        private = dict(rel="tracking/loops/old.md", src="/" + old)
+        out = verdict(dict(rel=fact), dict(rel="tracking/loops/b.md", src=slack, tags="[work]", prose=f"See /{page}"),
+                      base=[dict(rel=old, src=""), private, dict(rel=page, src="", tags="[]", prose="/tracking/loops/old.md")])
+        record(f"nor a way from one loop to all the others: {page}", out == (0, []), out)
+    for tags in ("[home] # personal", "[home]\n# personal", "\n  - home # personal", "[home, 'not personal']", "['home, personal']", '["x # personal"]', "[home,\n  work] # personal"):
+        out = verdict(dict(rel=fact, tags=tags))
+        record(f"a comment or part of a tag is not the tag: {tags!r}", out[1] == missing, out)
+    for tags in ("[home, personal] # why", "\n  - home\n  # a comment\n  - \"personal\"", "\n- personal", "[home,\n  'personal']", "personal",
+                 '["home #1", personal]', "\n  - 'home #1'\n  - personal", '["x]y", personal]', '["a, b",\n "c #2",  # why\n personal]',
+                 "[Ana's, personal]",
+                 "\n  - #trabalho\n  - personal", "\n  - # ver depois\n  - personal", "\n  -\n  - personal", "\n-\n- personal"):
+        out = verdict(dict(rel=fact, tags=tags))
+        record(f"and the tag counts however it is written: {tags!r}", out == (0, []), out)
+    kept = "sources/2026-08/2026-08-01-whatsapp-0a1b2c-c1.md"
+    out = verdict(dict(rel=fact), dict(rel="facts/b.md", src="/" + kept, tags="[home]"),
+                  base=[dict(rel=kept, src="", tags="\n  - #trabalho\n  - personal")])
+    record("an old source tagged that way still makes its notes personal", out[1] == [("facts/b.md", "personal tag missing")], out)
+    mine = "sources/2026-08/2026-08-01-claude-code.md"
+    out = verdict(dict(rel=fact), dict(rel="facts/b.md", src="/" + mine, tags="[work]"), base=[dict(rel=mine, src="", channel="claude-code")])
+    record("a new fact that rests only on an old source of the owner's own words is caught",
+           out[1] == [("facts/b.md", "rests only on an old source said to be the owner's own words")], out)
+    out = verdict(dict(rel=fact), dict(rel="facts/b.md", src=f"/{mine}, {slack}", tags="[work]"), base=[dict(rel=mine, src="", channel="claude-code")])
+    record("beside another source it is not", out == (0, []), out)
+    out = verdict(dict(rel="facts/b.md", src="", prose="x"), flags=["--nothing-filed"])
+    record("a note with no source is not nothing filed",
+           out == (1, [("facts/b.md", "names no source, and nothing was said to be filed")]), out)
+    out = verdict(dict(rel=fact, prose="Call 415-555-0132."))
+    record("a phone number with a three-digit area code is caught in a note", out[1] == [(fact, "holds a phone number")], out)
     out = verdict(dict(rel=fact, prose="Old line.\n\nCall 11 98765-4321."), base=[dict(rel=fact, prose="Old line.")])
     here = os.getcwd()
     os.chdir(home)

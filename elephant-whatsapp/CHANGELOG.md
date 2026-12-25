@@ -10,6 +10,41 @@ cut, which is the day it lands on `main`.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0-beta.2] - 2026-12-25
+
+An automatic review of the release found ten things and all of them held: six in the code
+and four in what the text promised. The one that lost messages: a restart after a
+backup was put back could end on the very position of the old cursor and write over what
+was known of it, so undoing that commit left an old cursor that no longer noticed the
+other database, and the messages never came again. The reader changed, so it has to be
+built again, and that probably costs one permission step.
+
+### Fixed
+
+- **What was sent before a conversation was chosen stays out.** A group marked in brought
+  everything since the last run. `mark --in` now keeps the moment of the choice, and older
+  messages come only as context.
+- **One reading looks at the clock once.** The header and the messages each asked the time,
+  so a message turning 20 minutes old in between could be delivered past its own cursor
+  and then taken for one already read.
+- **A restart has a cursor of its own**, `<database>~<reading>:<position>`, and never writes
+  over the old one.
+- **A proof is read whole.** One of more than 4,999 messages stopped at the first page.
+  A database replaced between two pages stops it, and the two are not mixed.
+- **Phone numbers written as 415-555-0132**, or glued to `tel` or `celular`, are masked.
+- **`check` reads the tags and not the line they are on**: `tags: [home] # personal` passed.
+  A list over several lines, which failed, passes.
+- **`check` no longer takes a generated page for a note.** Past 200 resolved loops the
+  memory writes the rest to `resolved-loops.facts-archive.md`; one personal loop in it
+  asked for a tag that page has no place for, and would have stopped every run. Nor does a
+  loop that links the board of open loops inherit what is private in all of them.
+- **`check` catches a new note that rests only on an old source of the owner's own words**,
+  and a note with no source when the run says nothing was filed.
+- **`mark` no longer settles a conversation listed twice** by keeping the last entry, which
+  could let in one the owner had taken out. It refuses, and it says when something is left
+  that it does not repair.
+- **The stop over two conversations of one name says which**, by their short ids.
+
 ## [0.1.0-beta.1] - 2026-12-24
 
 The memory took in Slack and meetings every hour and nothing of WhatsApp, where much of
@@ -56,7 +91,8 @@ What is below is how it works after that.
   the row it has in the database. When there is no row to follow, or a new conversation has
   the name of one the owner took out, the source stops and asks.
 - **`no-text`**, the state for messages that arrive and are all empty: the text moved
-  somewhere else, and an advancing cursor would have hidden it.
+  somewhere else, and an advancing cursor would have hidden it. It takes five: fewer hold
+  the cursor for up to two days and then go by without a word.
 - **`/elephant-whatsapp:source`**, the procedure `catch-up` follows for this source and
   the owner's setup, with `whatsapp-extractor`, a subagent whose only tool is Read.
 - **The note of the month.** The first proof kept work and money and dropped trips,
@@ -64,7 +100,8 @@ What is below is how it works after that.
   conversation that touches private life now has one note per month, and each run adds
   to it.
 - **`check`**, which reads what is not committed yet and names any note with the
-  `personal` tag missing, a quoted message, whole or in part, a value such as a phone
+  `personal` tag missing, 50 characters or more quoted from a message (a shorter one can be
+  copied and is not seen), a value such as a phone
   number, or a conversation filed as the owner's own words. It follows a loop to the fact
   it came from. Finding no note at all is a problem, unless the run says that no candidate
   deserved one.
