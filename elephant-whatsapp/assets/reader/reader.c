@@ -47,6 +47,7 @@ static char root[PATH_MAX], dbpath[PATH_MAX], request_id[33];
 static int root_fd = -1, exchange_fd = -1;
 static int open_timeout = 20;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static sqlite3_int64 now; /* one moment for the whole answer, like the transaction */
 static int opened; /* guarded by lock: the first open() came back */
 
 /* A folder of ours, or -1 when it is missing or a link put in its place. */
@@ -119,6 +120,16 @@ static void *watchdog(void *unused) {
     }
     pthread_mutex_unlock(&lock);
     return NULL;
+}
+
+/* Only the build the tests make can have a clock that jumps at every look. */
+static sqlite3_int64 moment(void) {
+    sqlite3_int64 t = (sqlite3_int64)time(NULL);
+#ifdef ELEPHANT_WHATSAPP_TEST
+    static int looks;
+    if (getenv("EW_TICK")) t += atoi(getenv("EW_TICK")) * ++looks;
+#endif
+    return t;
 }
 
 /* `name` is `<prefix><lowercase hex><one of the suffixes>`. */
@@ -204,17 +215,19 @@ static const char *LIST =
  *
  * An entry of the list finds its conversation by the id, or by the row it had in
  * this database when the owner marked it, in case WhatsApp gave the conversation
- * another id. `key` is the id the owner's list knows it by. */
+ * another id. `key` is the id the owner's list knows it by. `start` is when the
+ * owner let it in: what was sent before stays out, except as context and in a
+ * proof. By date and not by position, which another database would not share. */
 #define CHOSEN \
     "WITH sessions(pk,jid,name,grp) AS (SELECT Z_PK,ZCONTACTJID,ZPARTNERNAME,ZCONTACTJID LIKE '%@g.us'" \
     "  FROM ZWACHATSESSION WHERE ZCONTACTJID LIKE '%@g.us' OR ZCONTACTJID LIKE '%@s.whatsapp.net'" \
     "    OR ZCONTACTJID LIKE '%@lid')," \
-    " entries(id,chosen,mark,pk) AS (SELECT json_extract(value,'$.id'),json_extract(value,'$.in')," \
-    "    json_extract(value,'$.mark')," \
+    " entries(id,chosen,mark,start,pk) AS (SELECT json_extract(value,'$.id'),json_extract(value,'$.in')," \
+    "    json_extract(value,'$.mark'),coalesce(json_extract(value,'$.from'),0)," \
     "    CASE WHEN json_extract(value,'$.db')=" DATABASE " THEN json_extract(value,'$.pk') END" \
     "  FROM json_each(:list,'$.chats'))," \
-    " listed(chat,id,chosen) AS (SELECT s.pk,e.id,e.chosen FROM entries e JOIN sessions s ON s.jid=e.id" \
-    "  UNION ALL SELECT s.pk,e.id,e.chosen FROM entries e JOIN sessions s ON s.pk=e.pk" \
+    " listed(chat,id,chosen,start) AS (SELECT s.pk,e.id,e.chosen,e.start FROM entries e JOIN sessions s ON s.jid=e.id" \
+    "  UNION ALL SELECT s.pk,e.id,e.chosen,e.start FROM entries e JOIN sessions s ON s.pk=e.pk" \
     "  WHERE NOT EXISTS(SELECT 1 FROM sessions o WHERE o.jid=e.id)" \
     "    AND NOT EXISTS(SELECT 1 FROM entries o WHERE o.id=s.jid))," \
     " bounds(low,high) AS (SELECT coalesce(json_extract(:req,'$.after.pk')," \
@@ -224,15 +237,17 @@ static const char *LIST =
     "   coalesce((SELECT min(Z_PK)-1 FROM ZWAMESSAGE WHERE Z_PK > coalesce(json_extract(:req,'$.after.pk'),0)" \
     "      AND ZMESSAGEDATE+978307200 > :now-1200 AND ZMESSAGEDATE+978307200 < :now+86400)," \
     "    (SELECT coalesce(max(Z_PK),0) FROM ZWAMESSAGE)))," \
-    " chats(pk,jid,name,grp,key) AS (SELECT s.pk,s.jid,s.name,s.grp,coalesce(l.id,s.jid)" \
+    " chats(pk,jid,name,grp,key,start) AS (SELECT s.pk,s.jid,s.name,s.grp,coalesce(l.id,s.jid)," \
+    "    CASE WHEN json_type(:req,'$.chats')='array' THEN 0 ELSE coalesce(l.start,0) END" \
     "  FROM sessions s LEFT JOIN listed l ON l.chat=s.pk" \
     "  WHERE CASE WHEN json_type(:req,'$.chats')='array'" \
     "    THEN s.jid IN (SELECT value FROM json_each(:req,'$.chats'))" \
     "    WHEN s.grp THEN coalesce(l.chosen,0)=1" \
     "    ELSE coalesce(l.chosen,1)=1 AND EXISTS(SELECT 1 FROM ZWAMESSAGE WHERE ZCHATSESSION=s.pk" \
     "      AND " WROTE " AND Z_PK <= (SELECT high FROM bounds)) END)," \
-    " picked(pk) AS (SELECT m.Z_PK FROM ZWAMESSAGE m, bounds b WHERE m.Z_PK > b.low AND m.Z_PK <= b.high" \
-    "   AND m.ZCHATSESSION IN (SELECT pk FROM chats)" \
+    " picked(pk) AS (SELECT m.Z_PK FROM bounds b, ZWAMESSAGE m JOIN chats c ON c.pk=m.ZCHATSESSION" \
+    "   WHERE m.Z_PK > b.low AND m.Z_PK <= b.high" \
+    "   AND (c.start=0 OR m.ZMESSAGEDATE+978307200 >= c.start)" \
     "   AND (json_extract(:req,'$.since') IS NULL OR m.ZMESSAGEDATE+978307200 >= json_extract(:req,'$.since'))" \
     "   AND (json_extract(:req,'$.until') IS NULL OR m.ZMESSAGEDATE+978307200 < json_extract(:req,'$.until'))" \
     "   ORDER BY m.Z_PK LIMIT :limit+1)," \
@@ -286,7 +301,8 @@ static const char *MESSAGES =
     "   SELECT pk,chat NOT IN (SELECT chat FROM entered) FROM before b WHERE n<=10 OR (n<=100"
     "     AND chat IN (SELECT chat FROM entered) AND at > (SELECT m.ZMESSAGEDATE-86400 FROM firsts f"
     "       JOIN ZWAMESSAGE m ON m.Z_PK=f.pk WHERE f.chat=b.chat)))"
-    " SELECT json_object('chat',c.key,'chat_name',c.name,'group',c.grp,'context',w.context,"
+    " SELECT json_object('chat',c.key,'chat_name',c.name,'group',c.grp,"
+    "  'context',w.context OR (c.start>0 AND coalesce(m.ZMESSAGEDATE,0)+978307200 < c.start),"
     "  'id',m.ZSTANZAID,'pk',m.Z_PK,'at',CAST(coalesce(m.ZMESSAGEDATE,0)+978307200 AS INTEGER),"
     "  'mine',coalesce(m.ZISFROMME,0),'type',m.ZMESSAGETYPE,'text',m.ZTEXT,"
     "  'title',(SELECT i.ZTITLE FROM ZWAMEDIAITEM i WHERE i.ZMESSAGE=m.Z_PK LIMIT 1),"
@@ -305,7 +321,7 @@ static sqlite3_stmt *prepare(const char *sql, const char *req, const char *list)
     int i;
     if ((i = sqlite3_bind_parameter_index(s, ":req"))) sqlite3_bind_text(s, i, req, -1, SQLITE_STATIC);
     if ((i = sqlite3_bind_parameter_index(s, ":list"))) sqlite3_bind_text(s, i, list, -1, SQLITE_STATIC);
-    if ((i = sqlite3_bind_parameter_index(s, ":now"))) sqlite3_bind_int64(s, i, (sqlite3_int64)time(NULL));
+    if ((i = sqlite3_bind_parameter_index(s, ":now"))) sqlite3_bind_int64(s, i, now);
     return s;
 }
 
@@ -393,6 +409,7 @@ int main(void) {
     if (rc == SQLITE_CANTOPEN || rc == SQLITE_PERM || rc == SQLITE_AUTH) stop("no-permission", "open");
     if (rc != SQLITE_OK) return 4;
 
+    now = moment();
     s = prepare(SCHEMA, req, list);
     if (sqlite3_step(s) != SQLITE_ROW || sqlite3_column_int(s, 0) != 0) stop("schema-changed", "columns");
     sqlite3_finalize(s);

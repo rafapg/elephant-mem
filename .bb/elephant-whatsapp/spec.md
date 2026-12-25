@@ -201,6 +201,9 @@ loaded from the branch for that run only, not installed.
 | 33  | WHEN a folder of the exchange is a link THEN the reader refuses it                          |
 | 34  | WHEN no candidate of a batch deserves a note THEN the run says so and the cursor advances   |
 | 35  | WHEN a page of a restart is undone THEN that page comes back                                |
+| 36  | WHEN a conversation is marked in THEN what was sent before is context and not news          |
+| 37  | WHEN a restart ends on the position of the old cursor THEN both cursors go on working       |
+| 38  | WHEN a proof has more than one page THEN all of it is in the batch, once                    |
 
 ## Metric
 
@@ -236,13 +239,11 @@ marked personal; in the others it is a count.
 - Up to four empty messages alone hold the cursor for two days, then go: the cleaner.
 - Left for later by the third review, in the cleaner: some common answers are still hidden
   after a request for a password; a password that is one word and looks like a verb or a
-  day passes; so do a code written as 12-05-2024, an account number split in two parts and
-  a phone number glued to "tel".
-- Left for later by the same review, in `check` and the list: a fact that cites only an old
-  `claude-code` source is not caught; `--nothing-filed` does not notice a note of the batch
-  that names no source; `mark` does not repair an entry with an unknown field, though the
-  skill says it does; the stop over two conversations of the same name does not give their
-  short ids.
+  day passes; so do a code written as 12-05-2024 and an account number split in two parts.
+- `check` cannot tell which source a note with no source came from. It only refuses one
+  when the run says that nothing was filed.
+- The moment a conversation is chosen counts by the date a message was sent. One sent
+  before the choice and received after it stays out too.
 - Old history downloaded later enters as news with its old dates, and a message that
   arrives empty beside others and is filled afterwards is never read again: the cursor.
 - A direct conversation with disappearing messages leaves the list when the owner's last

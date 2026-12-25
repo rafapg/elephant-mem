@@ -4,6 +4,19 @@ All notable changes to elephant-mem are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.6] - Unreleased
+
+The rule that opened a source plugin's exchange folder to `catch-up` ended in "never a
+file the plugin reads from". The batch the plugin hands over is one of those, so an
+unattended run that took the words literally would have refused the one read the source
+needs, skipped it and held its cursor every hour.
+
+### Fixed
+
+- **The autonomy envelope says who opens the batch**: the agent the plugin's skill names,
+  and nobody else. The app's database and the raw answers stay out of reach.
+  `tests/test_update.py` (353 checks) still holds the family of plugins together.
+
 ## [1.0.0-rc.5] - 2026-12-24
 
 `catch-up` had no way to take in a source that is not an MCP connector. Its autonomy

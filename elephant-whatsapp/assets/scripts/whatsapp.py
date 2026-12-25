@@ -144,6 +144,11 @@ _PHONE = re.compile(
     r"\+\d(?:[ ().\-]{0,2}\d){7,14}(?!\d)"
     rf"|(?<![\w.,-])(?<!\D/)(?:55[ -]?)?\(?0?\d{{2}}\)?[ .-]{{0,2}}9?[ .]?\d{{4}}[ .-]?\d{{4}}{_PHONE_END}"
     rf"|(?<![\w.,-])(?<!\D/)9[ .]?\d{{4}}[ .-]?\d{{4}}{_PHONE_END}"
+    # Three, three and four digits, as in North America. Round numbers in a row are a count.
+    rf"|(?<![\w.,/-])(?!\d\d0 \d\d0 \d{{3}}0)(?:1[ .-])?(?:\([2-9]\d{{2}}\) ?|[2-9]\d{{2}}-|[2-9]\d{{2}}\.|[2-9]\d{{2}} )[2-9]\d{{2}}[ .-]\d{{4}}{_PHONE_END}"
+    r"(?!\s*(?:reais|mil\b|pessoas|unid))"
+    # Glued to the word that announces it.
+    r"|(?i:(?<=\btel)|(?<=\bcel)|(?<=\bfone)|(?<=\bzap)|(?<=\bwhats)|(?<=\bwhatsapp))\+?\(?\d(?:[ ().\-]{0,2}\d){7,12}(?!\d)"
     r"|(?i:(?<=wa\.me/)|(?<=phone=)|(?<=tel:))\+?\d{8,15}")
 _LANDLINE = re.compile(rf"(?<![\d.,/-])(?!20\d\d-20)[2-5]\d{{3}}-\d{{4}}{_PHONE_END}(?!\s*(?:reais|mil\b|pessoas|unid))")
 _MENTION = re.compile(r"@\d{6,}")
@@ -697,19 +702,25 @@ def check_entries(entries):
         if c["id"] in ids:
             raise BadList(f"entry {n}: the same conversation is there twice")
         ids.add(c["id"])
-        if set(c) - {"id", "in", "mark", "pk", "db"}:
+        if set(c) - {"id", "in", "mark", "pk", "db", "from"}:
             raise BadList(f"entry {n}: a field that is not id, in or mark")
         if c.get("mark") not in (None, *MARKS):
             raise BadList(f"entry {n}: the mark is personal or work")
         if "in" in c and not isinstance(c["in"], bool):
             raise BadList(f"entry {n}: `in` is true or false")
+        if "from" in c and (isinstance(c["from"], bool) or not isinstance(c["from"], int)):
+            raise BadList(f"entry {n}: `from` is the moment it was chosen, in seconds")
 
 
 def split_cursor(cursor):
+    """(database, reading, position). What a restart reads has its own name in the
+    cursor: a database put back keeps the name of the old one, and may end on the
+    same position, where the old cursor has to go on meaning what it did."""
     base, _, pk = (cursor or "").rpartition(":")
+    base, _, reading = base.partition("~")
     if not base or not pk.isdigit():
         raise SystemExit("a cursor is <database>:<position>, as a previous `next` printed it")
-    return base, int(pk)
+    return base, reading or base, int(pk)
 
 
 def place(cursor):
@@ -724,8 +735,8 @@ def line_of(cursor):
     begins a new reading, since positions start over in another database."""
     if not cursor:
         return None
-    base, pk = split_cursor(cursor)
-    line = place(cursor).get("line") or [[base, pk]]
+    _, reading, pk = split_cursor(cursor)
+    line = place(cursor).get("line") or [[reading, pk]]
     return [*line[:-1], [line[-1][0], pk]]
 
 
@@ -745,7 +756,8 @@ def deliver(head, rows, listed, cursor=None, line=None, since=None, proof=False,
     is the day a restart reads from, and begins a new reading."""
     started = more.get("started")
     if head["state"] not in ("ok", "empty"):
-        say(state=head["state"], detail=head.get("detail"))
+        alike = look_alikes(listed) if head.get("detail") == "unmatched" else None
+        say(state=head["state"], detail=head.get("detail"), **({"look_at": alike} if alike else {}))
         return 1
     # WhatsApp keeping the text somewhere else would look like silence.
     new = [r for r in rows if not r["context"]]
@@ -762,7 +774,7 @@ def deliver(head, rows, listed, cursor=None, line=None, since=None, proof=False,
             return 0
     batch = secrets.token_hex(3)
     text, side = clean(rows, listed, () if proof else already_read(line), batch)
-    at = None if proof else f"{head['db']}:{head['pk']}"
+    at = None
     if proof:
         side["proof"] = True
     else:
@@ -771,7 +783,9 @@ def deliver(head, rows, listed, cursor=None, line=None, since=None, proof=False,
         if started:
             line.append([batch, 0])
         line[-1] = [line[-1][0], head["pk"]]
-        side.update(reading=line[-1][0], reached=head["pk"])
+        reading = line[-1][0]
+        side.update(reading=reading, reached=head["pk"])
+        at = f"{head['db']}{'' if reading == head['db'] else '~' + reading}:{head['pk']}"
         places = read_json(home() / "places.json", {})
         places.pop(at, None)
         places[at] = {"at": head.get("at"), "last": head.get("last") or [], "line": line,
@@ -920,14 +934,47 @@ def same_row(listed, found, ids=()):
                  and (c.get("pk"), c.get("db")) == (found["pk"], found.get("db"))), None)
 
 
-def cmd_chats(_):
+def conversations():
+    """Every conversation the reader lists, whose short ids `mark` then knows."""
     head, rows = ask(kind="list")
+    if head["state"] == "ok":
+        write_private(home() / "chats.json", json.dumps(
+            {alias(r["id"]): {"id": r["id"], "pk": r.get("pk"), "db": r.get("db")} for r in rows}))
+    return head, rows
+
+
+def look_alikes(listed):
+    """The pairs behind `unmatched`, by short id: a conversation about to enter and
+    the entry it may be. The reader decides that it stops; this only points."""
+    head, rows = conversations()
+    if head["state"] != "ok":
+        return []
+    ids = {r["id"] for r in rows}
+    held = {}
+    for r in rows:
+        entry = listed.get(r["id"]) or same_row(listed, r, ids)
+        if entry:
+            held[entry["id"]] = r
+    taken = {r["id"] for r in held.values()}
+    kept = [i for i, c in listed.items() if not i.endswith("@g.us") and (c.get("in") is False or c.get("mark") == "personal")]
+    pairs = []
+    for r in rows:
+        if r["group"] or not r["replied"] or r["id"] in taken:
+            continue
+        for i in kept:
+            lid = r["id"].endswith("@lid")
+            if lid and i not in held or i in held and r.get("name") and r["name"] == held[i].get("name") \
+                    and (lid or i.endswith("@lid")):
+                pairs.append({"new": alias(r["id"]), "like": alias(i)})
+    return pairs
+
+
+def cmd_chats(_):
+    head, rows = conversations()
     if head["state"] != "ok":
         say(state=head["state"], detail=head.get("detail"))
         return 1
     listed, shown = the_list(checked=False), []
-    write_private(home() / "chats.json", json.dumps(
-        {alias(r["id"]): {"id": r["id"], "pk": r.get("pk"), "db": r.get("db")} for r in rows}))
     ids = {r["id"] for r in rows}
     followed = set()
     for r in rows:
@@ -947,6 +994,10 @@ def cmd_mark(a):
     if path.exists() and not isinstance(read_json(path, None), dict):
         return fail("conversations.json is not readable; fix it by hand, it is not overwritten")
     listed = the_list(checked=False)
+    if path.exists():   # settled here, one of two entries of a conversation would go, maybe the one that kept it out
+        entries = read_json(path, {}).get("chats", [])
+        if not isinstance(entries, list) or len(entries) != len(listed):
+            return fail("conversations.json has a conversation twice or an entry with no id; fix it by hand, it is not overwritten")
     known = {**{alias(i): {"id": i} for i in listed}, **read_json(home() / "chats.json", {})}
     found = known.get(a.id) or next((c for c in known.values() if c["id"] == a.id), None)
     if not found:
@@ -961,19 +1012,28 @@ def cmd_mark(a):
         entry = listed.setdefault(found["id"], {})
         entry.update({k: v for k, v in found.items() if v is not None})
         if a.chosen is not None:
+            if not a.chosen:
+                entry.pop("from", None)
+            elif not entry.get("in", not found["id"].endswith("@g.us")):
+                entry["from"] = int(time.time())   # what was sent before stays out
             entry["in"] = a.chosen
         if a.mark:
             entry["mark"] = a.mark
     folder()
     write_private(path, json.dumps({"chats": list(listed.values())}, ensure_ascii=False, indent=1))
-    say(marked=not a.forget, listed=len(listed))
+    try:
+        check_entries(list(listed.values()))
+        wrong = {}
+    except BadList as e:   # `mark` replaces a wrong value and leaves what it does not know
+        wrong = {"still_wrong": str(e)}
+    say(marked=not a.forget, listed=len(listed), **wrong)
     return 0
 
 
 def cmd_next(a):
     listed, request, since = the_list(), {"kind": "messages", "limit": a.limit}, None
     if a.cursor:
-        base, pk = split_cursor(a.cursor)
+        base, _, pk = split_cursor(a.cursor)
         request["after"] = {"db": base, "pk": pk, "last": place(a.cursor).get("last") or []}
         since = place(a.cursor).get("since")
     if since:
@@ -990,9 +1050,19 @@ def cmd_proof(a):
     known = read_json(home() / "chats.json", {})
     chosen = [{**c, "id": known.get(c["id"], c)["id"]} for c in chosen]
     check_entries(chosen)
-    head, rows = ask(kind="messages", chats=[c["id"] for c in chosen], limit=4999,
-                     since=day(a.since), until=day(a.until, last=True))
-    return deliver(head, rows, {c["id"]: c for c in chosen}, proof=True)
+    first, rows, more = None, {}, {}
+    while True:   # as many pages as the period has, and one batch
+        head, page = ask(kind="messages", chats=[c["id"] for c in chosen], limit=4999,
+                         since=day(a.since), until=day(a.until, last=True), **more)
+        if head["state"] not in ("ok", "empty"):
+            return deliver(head, [], {}, proof=True)
+        first = first or head
+        for r in page:   # the context of a page was in the one before
+            rows.setdefault(r["pk"], r)
+        if not head.get("more"):
+            break
+        more = {"after": {"db": head["db"], "pk": head["pk"]}}
+    return deliver({**first, "more": False}, [rows[pk] for pk in sorted(rows)], {c["id"]: c for c in chosen}, proof=True)
 
 
 def cmd_restart(a):
@@ -1072,6 +1142,32 @@ def new_text(bundle):
     return changed
 
 
+def tags_of(text):
+    """The tags of a note as the memory's own parser reads them: a list in one line
+    or several, or one item a line, and never what a comment says."""
+    front = re.match(r"---\n(.*?)\n---", text, re.S)
+    lines = [re.sub(r"(?:^|\s)#.*$", "", x).rstrip() for x in front.group(1).split("\n")] if front else []
+    start = next((i for i, x in enumerate(lines) if x.startswith("tags:")), None)
+    if start is None:
+        return set()
+    value, after = lines[start][5:].strip(), lines[start + 1:]
+    if value.startswith("["):
+        for line in after:
+            if "]" in value:
+                break
+            value += " " + line
+        items = value[1:].split("]")[0].split(",")
+    elif value:
+        items = [value]
+    else:
+        items = []
+        for line in filter(str.strip, after):
+            if not re.match(r"[ \t]*- ", line):
+                break
+            items.append(line.strip()[2:])
+    return {x.strip().strip("\"'").strip() for x in items}
+
+
 def reach(start, step):
     """`start` and every note `step` leads to from it, each one once: notes point
     at each other in circles, and the ways between them grow without measure."""
@@ -1109,9 +1205,7 @@ def cmd_check(a):
             files[rel] = tuple(re.sub(r"(?s)<!-- BEGIN auto-.*?<!-- END auto-[^>]*-->", "", x) for x in (whole, added)) + (fresh,)
 
     def tagged(text):
-        front = re.match(r"---\n(.*?)\n---", text, re.S)
-        tags = re.search(r"(?m)^tags:(.*(?:\n[ \t]*-.*)*)", front.group(1)) if front else None
-        return bool(tags and re.search(r"(?<![\w-])personal(?![\w-])", tags.group(1)))
+        return "personal" in tags_of(text)
 
     def links(rel, kind):
         return {x + ".md" for x in re.findall(rf"(?<![\w-])({kind}/[\w./-]+?)\.md", files[rel][0])}
@@ -1178,7 +1272,14 @@ def cmd_check(a):
         problems.append({"file": None, "problem": "no uncommitted note of this batch was found"})
     # Another source's note may be in the tree too, so this one only says.
     unsourced = sorted(rel for rel in notes if rel not in ours and files[rel][2] and not sourced(rel))
+    if a.nothing_filed:
+        problems += [{"file": rel, "problem": "names no source, and nothing was said to be filed"} for rel in unsourced]
     for rel in sorted({*notes, *people}):
+        # A run files each thing beside the source it came from: this one leans on a word given long ago.
+        cited = links(rel, "sources") if rel in notes and files[rel][2] and not rel.startswith("sources/") else set()
+        if cited and not cited & set(files) and all(
+                [c for c in front(x, "channel") if c.strip().lower().startswith("claude-code")] for x in cited):
+            problems.append({"file": rel, "problem": "rests only on an old source said to be the owner's own words"})
         if rel in notes and not tagged(files[rel][0]) and private(rel):
             problems.append({"file": rel, "problem": "personal tag missing"})
         if rel not in ours and rel not in people:

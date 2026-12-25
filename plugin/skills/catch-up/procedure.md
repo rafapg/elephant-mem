@@ -131,8 +131,9 @@ report-don't-act default stands.
 
 - **A source plugin's exchange folder**, when that source is declared under `sources` and
   its plugin's own skill names the folder. The run may ask for a reading and delete the
-  batch it finished, only through the commands that skill gives. Nothing else outside
-  `<bundle>`, and never a file the plugin reads from.
+  batch it finished, only through the commands that skill gives, and hand
+  that batch to the agent the skill names, which opens it to read. Nothing else outside
+  `<bundle>`: never the database of the app the plugin reads, nor an answer not cleaned yet.
 
 **Yellow — file to the backlog, do not act.** Real findings you are not
 authorized to fix:
