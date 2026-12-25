@@ -11,8 +11,9 @@ Low-confidence items are still written but also **queued** to
 **Run this on the main thread.** Steps 1–2 call the MCP connectors, and a
 subagent does not inherit them — `elephant-worker` carries no MCP connector at
 all and must never be handed this routine (`SKILL.md` → *Execution context*). The
-only delegation this procedure allows is step 3, which fans out over text that
-is already fetched.
+only delegations this procedure allows are step 3, which fans out over text that
+is already fetched, and the agent a source plugin's skill names, which reads the
+one batch it is handed and writes nothing.
 
 ## What drives it: `sources`
 

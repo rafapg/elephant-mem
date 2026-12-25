@@ -14,7 +14,8 @@ needs, skipped it and held its cursor every hour.
 ### Fixed
 
 - **The autonomy envelope says who opens the batch**: the agent the plugin's skill names,
-  and nobody else. The app's database and the raw answers stay out of reach.
+  and nobody else. The rule on delegation, which allowed only the extraction of step 3,
+  names that agent too. The app's database and the raw answers stay out of reach.
   `tests/test_update.py` (353 checks) still holds the family of plugins together.
 
 ## [1.0.0-rc.5] - 2026-12-24

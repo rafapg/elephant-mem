@@ -552,10 +552,12 @@ def notes(home, batch):
         out = verdict(dict(rel=fact), dict(rel="tracking/loops/b.md", src=slack, tags="[work]", prose=f"See /{page}"),
                       base=[dict(rel=old, src=""), private, dict(rel=page, src="", tags="[]", prose="/tracking/loops/old.md")])
         record(f"nor a way from one loop to all the others: {page}", out == (0, []), out)
-    for tags in ("[home] # personal", "[home]\n# personal", "\n  - home # personal", "[home, 'not personal']", "[home,\n  work] # personal"):
+    for tags in ("[home] # personal", "[home]\n# personal", "\n  - home # personal", "[home, 'not personal']", "['home, personal']", '["x # personal"]', "[home,\n  work] # personal"):
         out = verdict(dict(rel=fact, tags=tags))
         record(f"a comment or part of a tag is not the tag: {tags!r}", out[1] == missing, out)
-    for tags in ("[home, personal] # why", "\n  - home\n  # a comment\n  - \"personal\"", "\n- personal", "[home,\n  'personal']", "personal"):
+    for tags in ("[home, personal] # why", "\n  - home\n  # a comment\n  - \"personal\"", "\n- personal", "[home,\n  'personal']", "personal",
+                 '["home #1", personal]', "\n  - 'home #1'\n  - personal", '["x]y", personal]', '["a, b",\n "c #2",  # why\n personal]',
+                 "[Ana's, personal]"):
         out = verdict(dict(rel=fact, tags=tags))
         record(f"and the tag counts however it is written: {tags!r}", out == (0, []), out)
     mine = "sources/2026-08/2026-08-01-claude-code.md"
@@ -567,6 +569,8 @@ def notes(home, batch):
     out = verdict(dict(rel="facts/b.md", src="", prose="x"), flags=["--nothing-filed"])
     record("a note with no source is not nothing filed",
            out == (1, [("facts/b.md", "names no source, and nothing was said to be filed")]), out)
+    out = verdict(dict(rel=fact, prose="Call 415-555-0132."))
+    record("a phone number with a three-digit area code is caught in a note", out[1] == [(fact, "holds a phone number")], out)
     out = verdict(dict(rel=fact, prose="Old line.\n\nCall 11 98765-4321."), base=[dict(rel=fact, prose="Old line.")])
     here = os.getcwd()
     os.chdir(home)

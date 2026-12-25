@@ -30,6 +30,7 @@ built again, and that probably costs one permission step.
 - **A restart has a cursor of its own**, `<database>~<reading>:<position>`, and never writes
   over the old one.
 - **A proof is read whole.** One of more than 4,999 messages stopped at the first page.
+  A database replaced between two pages stops it, and the two are not mixed.
 - **Phone numbers written as 415-555-0132**, or glued to `tel` or `celular`, are masked.
 - **`check` reads the tags and not the line they are on**: `tags: [home] # personal` passed.
   A list over several lines, which failed, passes.

@@ -1061,7 +1061,7 @@ def cmd_proof(a):
             rows.setdefault(r["pk"], r)
         if not head.get("more"):
             break
-        more = {"after": {"db": head["db"], "pk": head["pk"]}}
+        more = {"after": {"db": head["db"], "pk": head["pk"], "last": head.get("last") or []}}
     return deliver({**first, "more": False}, [rows[pk] for pk in sorted(rows)], {c["id"]: c for c in chosen}, proof=True)
 
 
@@ -1149,21 +1149,53 @@ def new_text(bundle):
     return changed
 
 
+def _uncommented(line):
+    """One line without its YAML comment. A `#` between quotes is not one, and a
+    quote opens only where a value starts: `Ana's` is a plain word."""
+    quote = None
+    for i, c in enumerate(line):
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "\"'" and line[:i].rstrip()[-1:] in ("", "[", ",", "-", ":"):
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i].rstrip()
+    return line.rstrip()
+
+
+_ITEM = re.compile(r"""\s*("(?:\\.|[^"\\])*"|'(?:''|[^'])*'|[^,\]]*?)\s*([,\]]|$)""")
+
+
+def _flow_items(value):
+    """(the items of an inline list, whether its `]` was there)."""
+    items, at = [], 1
+    while at < len(value):
+        m = _ITEM.match(value, at)
+        if not m:
+            break
+        items.append(m.group(1))
+        if m.group(2) != ",":
+            return items, m.group(2) == "]"
+        at = m.end()
+    return items, False
+
+
 def tags_of(text):
     """The tags of a note as the memory's own parser reads them: a list in one line
     or several, or one item a line, and never what a comment says."""
     front = re.match(r"---\n(.*?)\n---", text, re.S)
-    lines = [re.sub(r"(?:^|\s)#.*$", "", x).rstrip() for x in front.group(1).split("\n")] if front else []
+    lines = [_uncommented(x) for x in front.group(1).split("\n")] if front else []
     start = next((i for i, x in enumerate(lines) if x.startswith("tags:")), None)
     if start is None:
         return set()
     value, after = lines[start][5:].strip(), lines[start + 1:]
     if value.startswith("["):
+        items, closed = _flow_items(value)
         for line in after:
-            if "]" in value:
+            if closed:
                 break
             value += " " + line
-        items = value[1:].split("]")[0].split(",")
+            items, closed = _flow_items(value)
     elif value:
         items = [value]
     else:

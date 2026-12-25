@@ -539,6 +539,18 @@ def rounds(base, reader):
     record("a proof longer than one page is read whole, each message once",
            (out["messages"], out["more"]) == (8, False) and all(body.count(f"mensagem {i}") == 1 for i in range(8)), out)
 
+    def swapped(**k):   # a backup is put back between two pages
+        if "after" in k:
+            b.db.execute("UPDATE ZWAMESSAGE SET ZSTANZAID='X'||Z_PK")
+            b.db.commit()
+        return real_ask(**{**k, "limit": 3})
+    wa.ask = swapped
+    try:
+        out = run("proof", "--chats", closed, "--since", "2020-01-01", "--until", "2099-01-01")
+    finally:
+        wa.ask = real_ask
+    record("a proof does not mix two databases", out["state"] == "database-replaced" and "file" not in out, out)
+
     b = box("r15")
     say(b.db, 1, "respondi", 900, mine=1)
     c, *_ = turn(None)
