@@ -93,13 +93,17 @@ MARKETPLACE = "elephant-mem"
 REQUIRED_PLUGIN = "elephant-mem"
 OPTIONAL_PLUGIN = "elephant-wiki"
 TRUNK_PLUGIN = "elephant-trunk"
+# Like the trunk, it publishes nothing into the bundle. Its compiled reader lives
+# outside the plugin and is rebuilt by its own `install`, never by this run: a
+# rebuild can cost the owner a macOS permission.
+WHATSAPP_PLUGIN = "elephant-whatsapp"
 
 # The plugins the plan names, in the order it names them. The run itself takes
 # the family from the registry's `@elephant-mem` suffix, so it always updated an
 # installed trunk; the plan named only the first two, and a trunk-only release
 # read there as "already current" twice over. A family member not listed here
 # still gets a line, after these, so the plan cannot drift from the run again.
-FAMILY = (REQUIRED_PLUGIN, OPTIONAL_PLUGIN, TRUNK_PLUGIN)
+FAMILY = (REQUIRED_PLUGIN, OPTIONAL_PLUGIN, TRUNK_PLUGIN, WHATSAPP_PLUGIN)
 
 PublishedSet = namedtuple("PublishedSet", "plugin required patterns")
 

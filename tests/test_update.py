@@ -1694,6 +1694,10 @@ def trunk_checks(eu, tmp):
     record("the trunk is a named member of the family the plan lists",
            eu.TRUNK_PLUGIN == "elephant-trunk" and eu.TRUNK_PLUGIN in eu.FAMILY,
            getattr(eu, "FAMILY", None))
+    record("elephant-whatsapp is a named member too, and publishes nothing",
+           "elephant-whatsapp" in eu.FAMILY
+           and not any(spec.plugin == "elephant-whatsapp" for spec in eu.PUBLISHED),
+           eu.FAMILY)
     record("the trunk has no published set: nothing of it is copied into a bundle",
            not any(spec.plugin == eu.TRUNK_PLUGIN for spec in eu.PUBLISHED),
            eu.PUBLISHED)
