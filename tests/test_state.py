@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -106,6 +106,92 @@ def scaffold_bundle(bundle):
     (bundle / "state" / "processed-events.json").write_text(
         json.dumps({"processed": []}, indent=2) + "\n", encoding="utf-8"
     )
+
+
+def check_source_health(scratch_root):
+    """`source-result`: what a program outside the bundle reads to raise an alert."""
+    bundle = scratch_root / "health"
+    scaffold_bundle(bundle)
+    config = bundle / "elephant.json"
+    path = bundle / "state" / "source-health.json"
+
+    def configure(*names):
+        config.write_text(json.dumps({"sources": {n: {} for n in names}}), encoding="utf-8")
+
+    def entry(name="chat"):
+        return json.loads(path.read_text(encoding="utf-8"))["sources"][name]
+
+    def age(name="chat", hours=3):
+        """Move the last failure back, as if the next scheduled run had come."""
+        data = json.loads(path.read_text(encoding="utf-8"))
+        e = data["sources"][name]
+        e["last_failure"] = (
+            datetime.fromisoformat(e["last_failure"]) - timedelta(hours=hours)
+        ).isoformat(timespec="seconds")
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    fail = ["source-result", "chat", "failed", "--reason", "server-error"]
+    check(bundle, fail, "source-result: no elephant.json is a clear error", expect_zero=False,
+          expect_stderr_contains="elephant.json")
+    configure("chat", "phone")
+
+    for args, label in (
+        (["source-result", "chat"], "no result"),
+        (["source-result", "chat", "down"], "an unknown result"),
+        (["source-result", "other", "ok"], "a source not in the config"),
+        (["source-result", "chat", "failed"], "a failure with no reason"),
+        (["source-result", "chat", "failed", "--reason"], "--reason with no value"),
+        (["source-result", "chat", "failed", "--reason", "Ana said: call me"], "a sentence as the reason"),
+        (["source-result", "chat", "failed", "--reason", "needs-auth\n"], "a reason with a line break"),
+        (["source-result", "chat", "ok", "--needs-owner"], "ok with --needs-owner"),
+    ):
+        check(bundle, args, f"source-result refuses {label}", expect_zero=False)
+    record("a refused result writes nothing", not path.exists())
+
+    check(bundle, ["source-result", "chat", "ok"], "source-result ok")
+    record("a source that answers has no alert and no recovery",
+           entry()["status"] == "ok" and not entry()["alert"] and entry()["recovered_at"] is None)
+
+    check(bundle, fail, "first failure")
+    first = entry()
+    record("one failure alone raises no alert", first["failures"] == 1 and first["alert"] is False)
+    check(bundle, fail, "the same run reports the failure again")
+    record("a second report within the same run is not a second failure",
+           entry()["failures"] == 1 and entry()["alert"] is False)
+    age()
+    check(bundle, fail, "the next run fails too")
+    second = entry()
+    record("the second failure in a row raises the alert, and down_since stays the first",
+           second["failures"] == 2 and second["alert"] and second["down_since"] == first["down_since"])
+    record("the entry says why and what to do", second["reason"] == "server-error" and bool(second["fix"]))
+    record("last_ok survives the outage", bool(second["last_ok"]))
+
+    check(bundle, ["source-result", "chat", "ok"], "the source answers again")
+    back = entry()
+    record("answering takes the alert down and stamps the recovery",
+           not back["alert"] and back["failures"] == 0 and back["down_since"] is None and bool(back["recovered_at"]))
+    check(bundle, fail, "a new failure after the recovery")
+    record("a new outage counts from one", entry()["failures"] == 1 and not entry()["alert"])
+    check(bundle, ["source-result", "chat", "ok"], "a lone failure passes")
+    record("a failure that never alerted has no recovery to announce", entry()["recovered_at"] is None)
+
+    owner = ["source-result", "phone", "failed", "--reason", "no-permission", "--needs-owner"]
+    check(bundle, owner, "a failure only the owner can fix")
+    record("it alerts at once", entry("phone")["failures"] == 1 and entry("phone")["alert"])
+    check(bundle, ["source-result", "phone", "failed", "--reason", "no-new-state"], "a reason with no fix of its own")
+    record("the alert stays up until the source answers, with a general fix",
+           entry("phone")["alert"] and "log.md" in entry("phone")["fix"])
+
+    configure("chat")
+    check(bundle, ["source-result", "chat", "ok"], "a result after a source left the config")
+    names = list(json.loads(path.read_text(encoding="utf-8"))["sources"])
+    record("a source out of the config does not stay down forever", names == ["chat"], str(names))
+    path.write_text("{broken", encoding="utf-8")
+    check(bundle, fail, "an unreadable health file starts over")
+    (bundle / "state" / "cursors.json").write_text("{broken", encoding="utf-8")
+    check(bundle, fail, "a broken cursors.json does not hide an outage")
+    check(bundle, ["source-health"], "source-health prints the file")
+    record("no half-written file is left behind", not list((bundle / "state").glob("*.tmp")))
 
 
 def main():
@@ -246,6 +332,8 @@ def main():
         expect_stderr_contains="backfill_window_start not set",
     )
 
+    check_source_health(scratch_root)
+
     # --- read-only regression check against the real bundle's cursors.json ---
     if REAL_CURSORS.exists():
         try:
@@ -257,9 +345,11 @@ def main():
             detail_lines = []
             for name, c in real_cur.get("channels", {}).items():
                 ctype, value = state_mod.cursor_type_and_value(c.get("live_cursor"))
+                if ctype == "commit" and isinstance(value, str) and value:
+                    continue  # a source plugin's cursor, e.g. whatsapp
                 if ctype != "date":
                     all_ok = False
-                    detail_lines.append(f"{name}: expected legacy type 'date', got {ctype!r}")
+                    detail_lines.append(f"{name}: unexpected cursor type {ctype!r}")
                     continue
                 try:
                     state_mod.parse_iso(value)
@@ -268,14 +358,14 @@ def main():
                     detail_lines.append(f"{name}: parse_iso failed on {value!r}: {e}")
             record(
                 "real bundle cursors.json (~/elephant-mem/state/cursors.json) still parses "
-                "as legacy bare-string date cursors, unmigrated (read-only, not written to)",
+                "(read-only, not written to)",
                 all_ok,
                 "\n".join(detail_lines),
             )
         except Exception as e:  # noqa: BLE001
             record(
                 "real bundle cursors.json (~/elephant-mem/state/cursors.json) still parses "
-                "as legacy bare-string date cursors, unmigrated (read-only, not written to)",
+                "(read-only, not written to)",
                 False,
                 str(e),
             )

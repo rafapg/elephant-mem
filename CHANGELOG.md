@@ -4,6 +4,34 @@ All notable changes to elephant-mem are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.7] - 2026-12-26
+
+A connection that dropped was written down and told to no one. The calendar missing from
+the scheduled session was filed in the backlog 50 times, and a run with no connector at
+all once repeated 33 times before anybody looked. A source read from a local file makes
+it worse: it goes on answering while every connector is down, so the rule that stops a
+run when nothing is reachable never fires, and the run looks like a quiet hour.
+
+### Added
+
+- **`state.py source-result <source> ok|failed`** keeps `state/source-health.json`: for
+  each source, since when it is down, how many runs in a row, a reason and what to do.
+  The alert goes up on the second failure in a row, or on the first when only the owner
+  can fix it, and comes down when the source answers. The reason is one slug and the
+  advice is a fixed sentence, so no message, name or error text can reach an alert.
+  elephant-mem sends nothing: the file is for a program of the owner's to read
+  ([configuration.md](docs/configuration.md)).
+
+### Changed
+
+- **`catch-up` records every configured source on every run**, the ones that answered
+  included, and also when the run stops because nothing is reachable.
+
+### Fixed
+
+- **`tests/test_state.py` (56 checks) read the live bundle on the machine and accepted
+  only date cursors**, so it would have failed for anyone with a source plugin's cursor.
+
 ## [1.0.0-rc.6] - 2026-12-25
 
 The rule that opened a source plugin's exchange folder to `catch-up` ended in "never a

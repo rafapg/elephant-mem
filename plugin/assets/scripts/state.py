@@ -49,8 +49,17 @@ Subcommands:
   seen <id>                               exit 0 if id already processed, else 1
   next-backfill <channel>                 print next older day to backfill, or NONE
   render                                  rewrite watermarks.md
+  source-result <source> ok|failed [--reason <slug>] [--needs-owner]
+                                           record whether a configured source answered
+                                           this run, in `state/source-health.json`
+  source-health                           print that file
+
+`source-health.json` is what a program outside the bundle reads to tell the owner
+that a connection is down. It takes a fixed set of fields and a reason that is one
+slug, never a sentence, so nothing a source said can end up in an alert.
 """
 import json
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -86,6 +95,23 @@ if __name__ == "__main__" and BUNDLE.name == "assets" and (
 CURSORS = STATE / "cursors.json"
 PROCESSED = STATE / "processed-events.json"
 WATERMARKS = STATE / "watermarks.md"
+SOURCE_HEALTH = STATE / "source-health.json"
+CONFIG = BUNDLE / "elephant.json"
+
+# One failure usually passes by the next run; two in a row are an outage. A failure
+# only the owner can fix does not wait for the second.
+ALERT_AFTER_FAILURES = 2
+# A run may report a source more than once (a source plugin is asked up to three times).
+SAME_RUN_MINUTES = 30
+REASON = re.compile(r"[a-z][a-z0-9-]{0,39}")
+FIXES = {
+    "connector-absent": "Connect the source again in Claude, and check that the scheduled task has it.",
+    "needs-auth": "Sign in to the source again in Claude.",
+    "server-error": "The service is answering with errors. Usually nothing to do but wait.",
+    "no-answer": "The program that reads the source stopped. Restart it or install it again.",
+    "no-permission": "Turn on Full Disk Access for the reader, in System Settings, Privacy & Security.",
+}
+DEFAULT_FIX = "Look at the last catch-up entry in the bundle's log.md."
 
 DEFAULT_BACKFILL_HORIZON_DAYS = 30
 
@@ -163,6 +189,95 @@ def format_cursor(raw):
     return f"{value} ({ctype})"
 
 
+def configured_sources():
+    """Names under `sources` in elephant.json, or None when it can't be read."""
+    try:
+        sources = load(CONFIG).get("sources")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return list(sources) if isinstance(sources, dict) else None
+
+
+def load_health():
+    """The health file; a missing or unreadable one starts over, it is never history."""
+    try:
+        data = load(SOURCE_HEALTH)
+        if isinstance(data["sources"], dict) and all(
+            isinstance(e, dict) for e in data["sources"].values()
+        ):
+            return data
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"version": 1, "updated": None, "sources": {}}
+
+
+def next_health(old, ok, reason, needs_owner, now):
+    """The entry of one source after this result. Pure: `now` is an aware datetime."""
+    stamp = now.isoformat(timespec="seconds")
+    if ok:
+        was_alerting = old.get("alert", False)
+        return {
+            "status": "ok", "down_since": None, "failures": 0, "last_failure": None,
+            "last_ok": stamp, "reason": None, "fix": None, "needs_owner": False,
+            "alert": False,
+            "recovered_at": stamp if was_alerting else old.get("recovered_at"),
+        }
+    failures = old.get("failures", 0)
+    last = old.get("last_failure")
+    same_run = bool(last) and now - parse_iso(last) < timedelta(minutes=SAME_RUN_MINUTES)
+    if not same_run:
+        failures += 1
+    needs_owner = needs_owner or (same_run and old.get("needs_owner", False))
+    return {
+        "status": "failed", "down_since": old.get("down_since") or stamp,
+        "failures": failures, "last_failure": last if same_run else stamp,
+        "last_ok": old.get("last_ok"), "reason": reason,
+        "fix": FIXES.get(reason, DEFAULT_FIX), "needs_owner": needs_owner,
+        # Once raised it stays up until the source answers.
+        "alert": old.get("alert", False) or needs_owner or failures >= ALERT_AFTER_FAILURES,
+        "recovered_at": None,
+    }
+
+
+def source_result(args):
+    needs_owner = "--needs-owner" in args
+    args = [a for a in args if a != "--needs-owner"]
+    if args and args[-1] == "--reason":
+        print("error: --reason needs a value", file=sys.stderr)
+        return 2
+    reason, args = extract_flag(args, "--reason")
+    if len(args) != 2 or args[1] not in ("ok", "failed"):
+        print("usage: source-result <source> ok|failed [--reason <slug>] [--needs-owner]", file=sys.stderr)
+        return 2
+    name, ok = args[0], args[1] == "ok"
+    known = configured_sources()
+    if known is None:
+        print("error: elephant.json has no readable `sources`", file=sys.stderr)
+        return 2
+    if name not in known:
+        print(f"error: not a configured source (expected one of: {', '.join(known)})", file=sys.stderr)
+        return 2
+    if ok and (reason or needs_owner):
+        print("error: --reason and --needs-owner go with 'failed'", file=sys.stderr)
+        return 2
+    if not ok and not (reason and REASON.fullmatch(reason)):
+        print("error: 'failed' needs --reason with one lowercase slug, such as needs-auth", file=sys.stderr)
+        return 2
+    now = datetime.now().astimezone()
+    data = load_health()
+    # A source taken out of the config must not stay down forever.
+    data["sources"] = {k: v for k, v in data["sources"].items() if k in known}
+    entry = next_health(data["sources"].get(name, {}), ok, reason, needs_owner, now)
+    data["sources"][name] = entry
+    data["updated"] = now.isoformat(timespec="seconds")
+    # Another program reads this file: it must never see half of it.
+    tmp = SOURCE_HEALTH.with_suffix(".tmp")
+    save(tmp, data)
+    tmp.replace(SOURCE_HEALTH)
+    print(f"{name} -> {entry['status']} (failures={entry['failures']}, alert={str(entry['alert']).lower()})")
+    return 0
+
+
 def render(cur):
     lines = [
         "# Watermarks",
@@ -204,6 +319,12 @@ def main(argv):
         print(__doc__)
         return 0
     cmd, rest = argv[0], argv[1:]
+    # Neither needs a cursor, and a broken cursors.json must not hide an outage.
+    if cmd == "source-result":
+        return source_result(rest)
+    if cmd == "source-health":
+        print(json.dumps(load_health(), indent=2, ensure_ascii=False))
+        return 0
     cur = load(CURSORS)
     chans = cur["channels"]
     cfg = cur.get("config", {})

@@ -5,7 +5,7 @@
 *an elephant never forgets*
 
 ![license](https://img.shields.io/badge/license-MIT-black?style=flat-square)
-![elephant-mem](https://img.shields.io/badge/elephant--mem-v1.0.0--rc.6-black?style=flat-square)
+![elephant-mem](https://img.shields.io/badge/elephant--mem-v1.0.0--rc.7-black?style=flat-square)
 ![elephant-wiki](https://img.shields.io/badge/elephant--wiki-v0.1.0--beta.4-black?style=flat-square)
 ![elephant-trunk](https://img.shields.io/badge/elephant--trunk-v0.1.0--beta.3-black?style=flat-square)
 ![elephant-whatsapp](https://img.shields.io/badge/elephant--whatsapp-v0.1.0--beta.2-black?style=flat-square)
