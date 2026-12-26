@@ -361,6 +361,19 @@ touches it. Managed by `scripts/state.py`.
 - `state/processed-events.json` — IDs of calendar events / source documents
   already ingested, so re-observed items merge instead of duplicating. Managed
   by `catch-up`.
+- `state/source-health.json` — whether each source under `sources` answered the last
+  `catch-up`, written by `state.py source-result`. It is a contract for a program
+  outside the bundle that tells you a connection is down; elephant-mem itself sends
+  nothing. Per source: `status` (`ok` or `failed`), `down_since`, `failures` (runs in a
+  row), `last_failure`, `last_ok`, `reason` (one word of a closed list, `other` when none fits), `fix`
+  (a fixed sentence for that word), `needs_owner`, `alert` and `recovered_at`. `alert` goes up on the second
+  failure in a row, or on the first when only you can fix it, and comes down when the
+  source answers, which stamps `recovered_at`. **That same write
+  clears `down_since`**, `reason` and `fix`, so a reader that wants to say how long it
+  lasted keeps its own copy from when the alert went up; `recovered_at` stays until the
+  next failure. Once per outage, the daily reminder and
+  the wording are up to the reader. No message, name or error text is ever in it. A
+  top-level `updated` older than your schedule means the routine itself did not run.
 - `state/needs-review.md` — the low-confidence review queue.
 - `state/closure-sweep.json` — the per-loop record the `close-loops` routine
   writes (which loops it examined, when, and with what verdict). It is that
