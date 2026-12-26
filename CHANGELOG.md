@@ -17,19 +17,21 @@ run when nothing is reachable never fires, and the run looks like a quiet hour.
 - **`state.py source-result <source> ok|failed`** keeps `state/source-health.json`: for
   each source, since when it is down, how many runs in a row, a reason and what to do.
   The alert goes up on the second failure in a row, or on the first when only the owner
-  can fix it, and comes down when the source answers. The reason is one slug and the
-  advice is a fixed sentence, so no message, name or error text can reach an alert.
+  can fix it, and comes down when the source answers. The reason is one word of a closed
+  list and the advice a fixed sentence, so no message, name or error text can reach an alert.
   elephant-mem sends nothing: the file is for a program of the owner's to read
   ([configuration.md](docs/configuration.md)).
 
 ### Changed
 
 - **`catch-up` records every configured source on every run**, the ones that answered
-  included, and also when the run stops because nothing is reachable.
+  included, and also when nothing is reachable or the validation stops the run. A source
+  is up only when all it depends on answered: a calendar that lists the meetings while
+  Drive, where the notes are, is absent counts as down.
 
 ### Fixed
 
-- **`tests/test_state.py` (56 checks) read the live bundle on the machine and accepted
+- **`tests/test_state.py` (62 checks) read the live bundle on the machine and accepted
   only date cursors**, so it would have failed for anyone with a source plugin's cursor.
 
 ## [1.0.0-rc.6] - 2026-12-25

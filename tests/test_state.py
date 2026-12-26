@@ -17,6 +17,7 @@ every check passes.
 """
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -139,10 +140,7 @@ def check_source_health(scratch_root):
         (["source-result", "chat"], "no result"),
         (["source-result", "chat", "down"], "an unknown result"),
         (["source-result", "other", "ok"], "a source not in the config"),
-        (["source-result", "chat", "failed"], "a failure with no reason"),
         (["source-result", "chat", "failed", "--reason"], "--reason with no value"),
-        (["source-result", "chat", "failed", "--reason", "Ana said: call me"], "a sentence as the reason"),
-        (["source-result", "chat", "failed", "--reason", "needs-auth\n"], "a reason with a line break"),
         (["source-result", "chat", "ok", "--needs-owner"], "ok with --needs-owner"),
     ):
         check(bundle, args, f"source-result refuses {label}", expect_zero=False)
@@ -178,9 +176,31 @@ def check_source_health(scratch_root):
     owner = ["source-result", "phone", "failed", "--reason", "no-permission", "--needs-owner"]
     check(bundle, owner, "a failure only the owner can fix")
     record("it alerts at once", entry("phone")["failures"] == 1 and entry("phone")["alert"])
-    check(bundle, ["source-result", "phone", "failed", "--reason", "no-new-state"], "a reason with no fix of its own")
+    check(bundle, ["source-result", "phone", "failed", "--reason", "other"], "a reason with no fix of its own")
     record("the alert stays up until the source answers, with a general fix",
            entry("phone")["alert"] and "log.md" in entry("phone")["fix"])
+
+    # The outage is recorded whatever the reason says, and the words are not.
+    for words in ("ana-said-call-me", "Ana said: call me", "needs-auth\n"):
+        check(bundle, ["source-result", "phone", "failed", "--reason", words], f"a reason off the list: {words!r}",
+              expect_stderr_contains="other")
+        record("it is kept as 'other', with none of the text",
+               entry("phone")["reason"] == "other" and "ana" not in path.read_text(encoding="utf-8").lower())
+    check(bundle, ["source-result", "phone", "failed"], "a failure with no reason is still recorded")
+
+    many = [f"s{i}" for i in range(12)]
+    configure("chat", "phone", *many)
+    script = str(bundle / "scripts" / "state.py")
+    procs = [subprocess.Popen([sys.executable, script, "source-result", n, "ok"], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) for n in many]
+    codes = [p.wait() for p in procs]
+    kept = json.loads(path.read_text(encoding="utf-8"))["sources"]
+    record("results written at the same time are all kept", not any(codes) and set(many) <= set(kept),
+           f"codes={codes} kept={sorted(kept)}")
+    lock = bundle / "state" / "source-health.lock"
+    lock.write_text("", encoding="utf-8")
+    os.utime(lock, (0, 0))
+    check(bundle, ["source-result", "chat", "ok"], "a lock left by a dead run does not hold the next one")
 
     configure("chat")
     check(bundle, ["source-result", "chat", "ok"], "a result after a source left the config")
@@ -191,7 +211,8 @@ def check_source_health(scratch_root):
     (bundle / "state" / "cursors.json").write_text("{broken", encoding="utf-8")
     check(bundle, fail, "a broken cursors.json does not hide an outage")
     check(bundle, ["source-health"], "source-health prints the file")
-    record("no half-written file is left behind", not list((bundle / "state").glob("*.tmp")))
+    record("no half-written file is left behind", not [
+        p for p in (bundle / "state").iterdir() if p.suffix in (".tmp", ".lock")])
 
 
 def main():

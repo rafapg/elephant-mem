@@ -49,18 +49,21 @@ Subcommands:
   seen <id>                               exit 0 if id already processed, else 1
   next-backfill <channel>                 print next older day to backfill, or NONE
   render                                  rewrite watermarks.md
-  source-result <source> ok|failed [--reason <slug>] [--needs-owner]
+  source-result <source> ok|failed [--reason <word>] [--needs-owner]
                                            record whether a configured source answered
                                            this run, in `state/source-health.json`
   source-health                           print that file
 
 `source-health.json` is what a program outside the bundle reads to tell the owner
 that a connection is down. It takes a fixed set of fields and a reason that is one
-slug, never a sentence, so nothing a source said can end up in an alert.
+word of a closed list (anything else is kept as `other`), so nothing a source said can
+end up in an alert.
 """
 import json
-import re
+import os
 import sys
+import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -103,15 +106,21 @@ CONFIG = BUNDLE / "elephant.json"
 ALERT_AFTER_FAILURES = 2
 # A run may report a source more than once (a source plugin is asked up to three times).
 SAME_RUN_MINUTES = 30
-REASON = re.compile(r"[a-z][a-z0-9-]{0,39}")
+LOCK_STALE_SECONDS = 10
+DEFAULT_FIX = "Look at the last catch-up entry in the bundle's log.md."
+# The closed list of reasons, each with its advice. No free text gets past it.
 FIXES = {
     "connector-absent": "Connect the source again in Claude, and check that the scheduled task has it.",
     "needs-auth": "Sign in to the source again in Claude.",
     "server-error": "The service is answering with errors. Usually nothing to do but wait.",
     "no-answer": "The program that reads the source stopped. Restart it or install it again.",
     "no-permission": "Turn on Full Disk Access for the reader, in System Settings, Privacy & Security.",
+    "no-list": DEFAULT_FIX,
+    "no-text": DEFAULT_FIX,
+    "schema-changed": DEFAULT_FIX,
+    "database-replaced": DEFAULT_FIX,
+    "other": DEFAULT_FIX,
 }
-DEFAULT_FIX = "Look at the last catch-up entry in the bundle's log.md."
 
 DEFAULT_BACKFILL_HORIZON_DAYS = 30
 
@@ -232,11 +241,45 @@ def next_health(old, ok, reason, needs_owner, now):
         "status": "failed", "down_since": old.get("down_since") or stamp,
         "failures": failures, "last_failure": last if same_run else stamp,
         "last_ok": old.get("last_ok"), "reason": reason,
-        "fix": FIXES.get(reason, DEFAULT_FIX), "needs_owner": needs_owner,
+        "fix": FIXES[reason], "needs_owner": needs_owner,
         # Once raised it stays up until the source answers.
         "alert": old.get("alert", False) or needs_owner or failures >= ALERT_AFTER_FAILURES,
         "recovered_at": None,
     }
+
+
+@contextmanager
+def health_lock():
+    """One writer at a time: each result reads the file, changes one entry, writes all."""
+    lock = STATE / "source-health.lock"
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except (FileExistsError, PermissionError):  # Windows: the second, while deleting
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS:
+                    lock.unlink()  # its writer died
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def replace_file(tmp, target):
+    """Path.replace, patient with Windows, where a reader holding the file refuses it."""
+    for attempt in range(50):
+        try:
+            tmp.replace(target)
+            return
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.02)
 
 
 def source_result(args):
@@ -247,7 +290,7 @@ def source_result(args):
         return 2
     reason, args = extract_flag(args, "--reason")
     if len(args) != 2 or args[1] not in ("ok", "failed"):
-        print("usage: source-result <source> ok|failed [--reason <slug>] [--needs-owner]", file=sys.stderr)
+        print("usage: source-result <source> ok|failed [--reason <word>] [--needs-owner]", file=sys.stderr)
         return 2
     name, ok = args[0], args[1] == "ok"
     known = configured_sources()
@@ -260,20 +303,22 @@ def source_result(args):
     if ok and (reason or needs_owner):
         print("error: --reason and --needs-owner go with 'failed'", file=sys.stderr)
         return 2
-    if not ok and not (reason and REASON.fullmatch(reason)):
-        print("error: 'failed' needs --reason with one lowercase slug, such as needs-auth", file=sys.stderr)
-        return 2
-    now = datetime.now().astimezone()
-    data = load_health()
-    # A source taken out of the config must not stay down forever.
-    data["sources"] = {k: v for k, v in data["sources"].items() if k in known}
-    entry = next_health(data["sources"].get(name, {}), ok, reason, needs_owner, now)
-    data["sources"][name] = entry
-    data["updated"] = now.isoformat(timespec="seconds")
-    # Another program reads this file: it must never see half of it.
-    tmp = SOURCE_HEALTH.with_suffix(".tmp")
-    save(tmp, data)
-    tmp.replace(SOURCE_HEALTH)
+    if not ok and reason not in FIXES:
+        # The outage matters more than the word: record it, without the text.
+        print(f"note: reason kept as 'other' (known: {', '.join(FIXES)})", file=sys.stderr)
+        reason = "other"
+    with health_lock():
+        now = datetime.now().astimezone()
+        data = load_health()
+        # A source taken out of the config must not stay down forever.
+        data["sources"] = {k: v for k, v in data["sources"].items() if k in known}
+        entry = next_health(data["sources"].get(name, {}), ok, reason, needs_owner, now)
+        data["sources"][name] = entry
+        data["updated"] = now.isoformat(timespec="seconds")
+        # Another program reads this file: it must never see half of it.
+        tmp = SOURCE_HEALTH.with_suffix(".tmp")
+        save(tmp, data)
+        replace_file(tmp, SOURCE_HEALTH)
     print(f"{name} -> {entry['status']} (failures={entry['failures']}, alert={str(entry['alert']).lower()})")
     return 0
 
